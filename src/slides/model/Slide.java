@@ -1,0 +1,34 @@
+package slides.model;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+
+/** 单页内容使用固定的逻辑坐标，元素按照从底到顶的顺序排列。 */
+public final class Slide {
+    // 页面尺寸使用逻辑坐标，画布按可用空间计算实际显示尺寸。
+    public static final int WIDTH = 960;
+    public static final int HEIGHT = 540;
+
+    private final List<SlideElement> elements = new ArrayList<>();
+    private final List<SlideElement> elementsView = Collections.unmodifiableList(elements);
+
+    /**
+     * 返回随页面内容更新的只读视图。
+     *
+     * @return 按绘制顺序排列的元素
+     */
+    public List<SlideElement> getElements() {
+        return elementsView;
+    }
+
+    /**
+     * 将新元素加入最上层，使它在已有元素之后绘制。
+     *
+     * @param element 要放入本页的非空元素
+     */
+    public void addElement(SlideElement element) {
+        elements.add(Objects.requireNonNull(element));
+    }
+}

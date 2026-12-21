@@ -1,0 +1,314 @@
+package slides.ui;
+
+import slides.model.Presentation;
+import slides.model.Slide;
+
+import javax.swing.AbstractAction;
+import javax.swing.AbstractListModel;
+import javax.swing.Action;
+import javax.swing.BorderFactory;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JList;
+import javax.swing.JMenu;
+import javax.swing.JMenuBar;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JToolBar;
+import javax.swing.KeyStroke;
+import javax.swing.ListCellRenderer;
+import javax.swing.ListSelectionModel;
+import javax.swing.SwingConstants;
+import javax.swing.border.Border;
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.Toolkit;
+import java.awt.event.ActionEvent;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+
+/** 连接文稿、页列表和主画布，所有切页操作通过列表选择同步。 */
+@SuppressWarnings("serial")
+public final class EditorFrame extends JFrame {
+    private static final Color TEXT = new Color(0x213347);
+    private static final Color SECONDARY_TEXT = new Color(0x54677B);
+    private static final Color DIVIDER = new Color(0xD9E1E9);
+    private static final Color SIDEBAR = new Color(0xF6F8FA);
+    private static final Color WORKSPACE = new Color(0xE8EDF3);
+    private static final Color SELECTION = new Color(0xDDEBFA);
+    private static final Color SELECTION_BORDER = new Color(0x7FA9D6);
+
+    private final JList<Slide> slideList = new JList<>();
+    private final SlideCanvas canvas = new SlideCanvas();
+    private final JLabel pageStatus = new JLabel();
+
+    // 同一个操作可由菜单、工具栏按钮或菜单快捷键触发。
+    private final Action newDocumentAction;
+    private final Action addSlideAction;
+    private final Action previousSlideAction;
+    private final Action nextSlideAction;
+    private final Action exitAction;
+
+    private SlideListModel slideListModel;
+    private boolean documentChanged;
+
+    /** 创建编辑器界面，并打开一份含有一张空白页的文稿。 */
+    public EditorFrame() {
+        // 使用操作系统的菜单快捷键修饰键，例如 Windows 的 Ctrl。
+        int shortcutMask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+        newDocumentAction = createAction("新建文稿",
+                KeyStroke.getKeyStroke(KeyEvent.VK_N, shortcutMask), this::newDocument);
+        addSlideAction = createAction("添加空白页",
+                KeyStroke.getKeyStroke(KeyEvent.VK_M, shortcutMask), this::addSlide);
+        previousSlideAction = createAction("上一页",
+                KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, InputEvent.ALT_DOWN_MASK),
+                () -> selectAdjacentSlide(-1));
+        nextSlideAction = createAction("下一页",
+                KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT, InputEvent.ALT_DOWN_MASK),
+                () -> selectAdjacentSlide(1));
+        exitAction = createAction("退出", null, this::closeEditor);
+
+        setTitle("Java 幻灯片");
+        // 点击窗口关闭按钮与点击「退出」共用未保存更改的确认流程。
+        setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent event) {
+                closeEditor();
+            }
+        });
+
+        // 装配主窗口的菜单、工具栏、页面列表、画布和状态栏。
+        setJMenuBar(createMenuBar());
+        add(createToolBar(), BorderLayout.NORTH);
+        add(createSidebar(), BorderLayout.WEST);
+        canvas.setBackground(WORKSPACE);
+        canvas.setBorder(BorderFactory.createEmptyBorder(28, 32, 28, 32));
+        add(canvas, BorderLayout.CENTER);
+        add(createStatusBar(), BorderLayout.SOUTH);
+
+        setMinimumSize(new Dimension(760, 500));
+        setSize(1120, 720);
+        setLocationRelativeTo(null);
+        newDocument();
+    }
+
+    /** 将文稿操作和页面操作放入对应菜单。 */
+    private JMenuBar createMenuBar() {
+        JMenuBar menuBar = new JMenuBar();
+        JMenu fileMenu = new JMenu("文件");
+        fileMenu.add(newDocumentAction);
+        fileMenu.addSeparator();
+        fileMenu.add(exitAction);
+        menuBar.add(fileMenu);
+
+        JMenu slideMenu = new JMenu("幻灯片");
+        slideMenu.add(addSlideAction);
+        slideMenu.addSeparator();
+        slideMenu.add(previousSlideAction);
+        slideMenu.add(nextSlideAction);
+        menuBar.add(slideMenu);
+        return menuBar;
+    }
+
+    /** 复用菜单的操作，让翻页按钮和对应菜单项共用启用状态。 */
+    private JToolBar createToolBar() {
+        JToolBar toolBar = new JToolBar();
+        toolBar.setFloatable(false);
+        toolBar.setBackground(Color.WHITE);
+        toolBar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, DIVIDER),
+                BorderFactory.createEmptyBorder(6, 12, 6, 12)));
+        toolBar.add(newDocumentAction);
+        toolBar.addSeparator(new Dimension(12, 1));
+        toolBar.add(addSlideAction);
+        toolBar.addSeparator(new Dimension(12, 1));
+        toolBar.add(previousSlideAction);
+        toolBar.add(nextSlideAction);
+        return toolBar;
+    }
+
+    /** 创建单选的缩略图列表，页面较多时可垂直滚动。 */
+    private JPanel createSidebar() {
+        slideList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        slideList.setCellRenderer(new ThumbnailRenderer());
+        slideList.setFixedCellHeight(106);
+        slideList.setBackground(SIDEBAR);
+        slideList.setBorder(BorderFactory.createEmptyBorder(2, 8, 8, 8));
+        slideList.addListSelectionListener(event -> {
+            // 等列表选中状态稳定后，再刷新画布和翻页控件。
+            if (!event.getValueIsAdjusting()) {
+                updateSelection();
+            }
+        });
+
+        JScrollPane scrollPane = new JScrollPane(slideList,
+                JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        scrollPane.setBorder(BorderFactory.createEmptyBorder());
+        scrollPane.getVerticalScrollBar().setUnitIncrement(24);
+
+        JLabel heading = new JLabel("页面");
+        heading.setForeground(TEXT);
+        heading.setFont(heading.getFont().deriveFont(Font.BOLD));
+        heading.setBorder(BorderFactory.createEmptyBorder(14, 15, 8, 8));
+        heading.setLabelFor(slideList);
+
+        JPanel sidebar = new JPanel(new BorderLayout());
+        sidebar.setPreferredSize(new Dimension(226, 0));
+        sidebar.setBackground(SIDEBAR);
+        sidebar.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, DIVIDER));
+        sidebar.add(heading, BorderLayout.NORTH);
+        sidebar.add(scrollPane, BorderLayout.CENTER);
+        return sidebar;
+    }
+
+    /** 左侧显示当前页和总页数，右侧显示文稿页面比例。 */
+    private JPanel createStatusBar() {
+        JPanel statusBar = new JPanel(new BorderLayout());
+        statusBar.setBackground(Color.WHITE);
+        statusBar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, DIVIDER),
+                BorderFactory.createEmptyBorder(5, 14, 5, 14)));
+        pageStatus.setForeground(SECONDARY_TEXT);
+        JLabel aspectRatio = new JLabel("16:9");
+        aspectRatio.setForeground(SECONDARY_TEXT);
+        statusBar.add(pageStatus, BorderLayout.WEST);
+        statusBar.add(aspectRatio, BorderLayout.EAST);
+        return statusBar;
+    }
+
+    /** 确认可以放弃当前更改后，换用新的文稿并定位到第一页。 */
+    private void newDocument() {
+        if (!confirmDiscardChanges()) {
+            return;
+        }
+        slideListModel = new SlideListModel(new Presentation());
+        slideList.setModel(slideListModel);
+        documentChanged = false;
+        selectSlide(0);
+        setTitle("未命名文稿 - Java 幻灯片");
+    }
+
+    /** 在当前页之后插入一张空白页，并将其选中。 */
+    private void addSlide() {
+        int index = slideList.getSelectedIndex() + 1;
+        slideListModel.insertBlankSlide(index);
+        documentChanged = true;
+        selectSlide(index);
+    }
+
+    private void selectAdjacentSlide(int offset) {
+        int index = slideList.getSelectedIndex() + offset;
+        // 第一页和最后一页是翻页边界。
+        if (index >= 0 && index < slideListModel.getSize()) {
+            selectSlide(index);
+        }
+    }
+
+    /** 通过列表选择事件切换当前页，并滚动到对应的缩略图。 */
+    private void selectSlide(int index) {
+        slideList.setSelectedIndex(index);
+        slideList.ensureIndexIsVisible(index);
+    }
+
+    /** 根据列表选中项更新画布、页码和翻页操作的启用状态。 */
+    private void updateSelection() {
+        int index = slideList.getSelectedIndex();
+        int count = slideListModel.getSize();
+        canvas.setSlide(slideList.getSelectedValue());
+        // 模型索引从 0 开始，界面显示的页码从 1 开始。
+        pageStatus.setText(index < 0 ? "共 " + count + " 页"
+                : "第 " + (index + 1) + " 页 / 共 " + count + " 页");
+        previousSlideAction.setEnabled(index > 0);
+        nextSlideAction.setEnabled(index >= 0 && index < count - 1);
+    }
+
+    private void closeEditor() {
+        if (confirmDiscardChanges()) {
+            dispose();
+        }
+    }
+
+    /** 文稿有改动时，请用户确认是否放弃这些更改。 */
+    private boolean confirmDiscardChanges() {
+        return !documentChanged || JOptionPane.showConfirmDialog(
+                this, "要放弃当前文稿中的更改吗？", "未保存的更改",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION;
+    }
+
+    /** 将显示名称、菜单快捷键和执行代码绑定到一个 Swing 操作。 */
+    private static Action createAction(String name, KeyStroke shortcut, Runnable command) {
+        Action action = new AbstractAction(name) {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                command.run();
+            }
+        };
+        action.putValue(Action.ACCELERATOR_KEY, shortcut);
+        return action;
+    }
+
+    /** 将文稿中的页面直接提供给 Swing 列表。 */
+    private static final class SlideListModel extends AbstractListModel<Slide> {
+        private final Presentation presentation;
+
+        private SlideListModel(Presentation presentation) {
+            this.presentation = presentation;
+        }
+
+        @Override
+        public int getSize() {
+            return presentation.getSlideCount();
+        }
+
+        @Override
+        public Slide getElementAt(int index) {
+            return presentation.getSlide(index);
+        }
+
+        private void insertBlankSlide(int index) {
+            presentation.insertBlankSlide(index);
+            // 文稿更新后，通知 Swing 列表在对应位置增加一项。
+            fireIntervalAdded(this, index, index);
+        }
+    }
+
+    /** 列表重复使用同一个渲染器来显示每页的页码、缩略图和选中状态。 */
+    private static final class ThumbnailRenderer extends JPanel implements ListCellRenderer<Slide> {
+        private final JLabel slideNumber = new JLabel("", SwingConstants.CENTER);
+        private final SlideCanvas thumbnail = new SlideCanvas();
+        private final Border normalBorder = createCellBorder(SIDEBAR);
+        private final Border selectedBorder = createCellBorder(SELECTION_BORDER);
+
+        private ThumbnailRenderer() {
+            super(new BorderLayout(5, 0));
+            slideNumber.setPreferredSize(new Dimension(30, 0));
+            thumbnail.setOpaque(false);
+            add(slideNumber, BorderLayout.WEST);
+            add(thumbnail, BorderLayout.CENTER);
+        }
+
+        @Override
+        public Component getListCellRendererComponent(JList<? extends Slide> list, Slide slide,
+                int index, boolean selected, boolean cellHasFocus) {
+            setBackground(selected ? SELECTION : SIDEBAR);
+            setBorder(selected ? selectedBorder : normalBorder);
+            slideNumber.setText(Integer.toString(index + 1));
+            slideNumber.setForeground(selected ? TEXT : SECONDARY_TEXT);
+            thumbnail.setSlide(slide);
+            return this;
+        }
+
+        private static Border createCellBorder(Color outline) {
+            return BorderFactory.createCompoundBorder(
+                    BorderFactory.createLineBorder(outline),
+                    BorderFactory.createEmptyBorder(5, 3, 5, 9));
+        }
+    }
+}
