@@ -31,4 +31,18 @@ public final class Slide {
     public void addElement(SlideElement element) {
         elements.add(Objects.requireNonNull(element));
     }
+
+    /** 保留原来的绘制顺序，把已有元素换成编辑后的元素。 */
+    public void replaceElement(SlideElement original, SlideElement replacement) {
+        int index = elements.indexOf(original);
+        if (index < 0) {
+            throw new IllegalArgumentException("原元素不在当前页。");
+        }
+        elements.set(index, Objects.requireNonNull(replacement));
+    }
+
+    /** 从本页移除指定元素。 */
+    public void removeElement(SlideElement element) {
+        elements.remove(element);
+    }
 }

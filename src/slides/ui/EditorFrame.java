@@ -47,6 +47,8 @@ public final class EditorFrame extends JFrame {
     private final JList<Slide> slideList = new JList<>();
     private final SlideCanvas canvas = new SlideCanvas();
     private final JLabel pageStatus = new JLabel();
+    private final JLabel toolStatus = new JLabel("", SwingConstants.CENTER);
+    private final TextEditing textEditing;
 
     // 同一个操作可由菜单、工具栏按钮或菜单快捷键触发。
     private final Action newDocumentAction;
@@ -60,6 +62,7 @@ public final class EditorFrame extends JFrame {
 
     /** 创建编辑器界面，并打开一份含有一张空白页的文稿。 */
     public EditorFrame() {
+        textEditing = new TextEditing(canvas, getRootPane(), toolStatus, this::markSlideChanged);
         // 使用操作系统的菜单快捷键修饰键，例如 Windows 的 Ctrl。
         int shortcutMask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
         newDocumentAction = createAction("新建文稿",
@@ -99,7 +102,7 @@ public final class EditorFrame extends JFrame {
         newDocument();
     }
 
-    /** 将文稿操作和页面操作放入对应菜单。 */
+    /** 将文稿、页面和插入操作放入对应菜单。 */
     private JMenuBar createMenuBar() {
         JMenuBar menuBar = new JMenuBar();
         JMenu fileMenu = new JMenu("文件");
@@ -114,6 +117,10 @@ public final class EditorFrame extends JFrame {
         slideMenu.add(previousSlideAction);
         slideMenu.add(nextSlideAction);
         menuBar.add(slideMenu);
+
+        JMenu insertMenu = new JMenu("插入");
+        insertMenu.add(textEditing.getInsertAction());
+        menuBar.add(insertMenu);
         return menuBar;
     }
 
@@ -131,6 +138,9 @@ public final class EditorFrame extends JFrame {
         toolBar.addSeparator(new Dimension(12, 1));
         toolBar.add(previousSlideAction);
         toolBar.add(nextSlideAction);
+        toolBar.addSeparator(new Dimension(12, 1));
+        toolBar.add(textEditing.getInsertAction());
+        textEditing.addStyleControls(toolBar);
         return toolBar;
     }
 
@@ -176,16 +186,18 @@ public final class EditorFrame extends JFrame {
                 BorderFactory.createMatteBorder(1, 0, 0, 0, DIVIDER),
                 BorderFactory.createEmptyBorder(5, 14, 5, 14)));
         pageStatus.setForeground(SECONDARY_TEXT);
+        toolStatus.setForeground(SECONDARY_TEXT);
         JLabel aspectRatio = new JLabel("16:9");
         aspectRatio.setForeground(SECONDARY_TEXT);
         statusBar.add(pageStatus, BorderLayout.WEST);
+        statusBar.add(toolStatus, BorderLayout.CENTER);
         statusBar.add(aspectRatio, BorderLayout.EAST);
         return statusBar;
     }
 
     /** 确认可以放弃当前更改后，换用新的文稿并定位到第一页。 */
     private void newDocument() {
-        if (!confirmDiscardChanges()) {
+        if (!textEditing.finishEditing() || !confirmDiscardChanges()) {
             return;
         }
         slideListModel = new SlideListModel(new Presentation());
@@ -197,10 +209,18 @@ public final class EditorFrame extends JFrame {
 
     /** 在当前页之后插入一张空白页，并将其选中。 */
     private void addSlide() {
+        if (!textEditing.finishEditing()) {
+            return;
+        }
         int index = slideList.getSelectedIndex() + 1;
         slideListModel.insertBlankSlide(index);
         documentChanged = true;
         selectSlide(index);
+    }
+
+    private void markSlideChanged() {
+        documentChanged = true;
+        slideList.repaint();
     }
 
     private void selectAdjacentSlide(int offset) {
@@ -219,9 +239,18 @@ public final class EditorFrame extends JFrame {
 
     /** 根据列表选中项更新画布、页码和翻页操作的启用状态。 */
     private void updateSelection() {
+        Slide selected = slideList.getSelectedValue();
+        if (selected != canvas.getSlide()) {
+            if (!textEditing.finishEditing()) {
+                // 草稿无法提交时仍停留在它所属的页面。
+                slideList.setSelectedValue(canvas.getSlide(), true);
+                return;
+            }
+            canvas.setSlide(selected);
+            textEditing.slideSelected(selected);
+        }
         int index = slideList.getSelectedIndex();
         int count = slideListModel.getSize();
-        canvas.setSlide(slideList.getSelectedValue());
         // 模型索引从 0 开始，界面显示的页码从 1 开始。
         pageStatus.setText(index < 0 ? "共 " + count + " 页"
                 : "第 " + (index + 1) + " 页 / 共 " + count + " 页");
@@ -230,7 +259,7 @@ public final class EditorFrame extends JFrame {
     }
 
     private void closeEditor() {
-        if (confirmDiscardChanges()) {
+        if (textEditing.finishEditing() && confirmDiscardChanges()) {
             dispose();
         }
     }
@@ -277,6 +306,7 @@ public final class EditorFrame extends JFrame {
             // 文稿更新后，通知 Swing 列表在对应位置增加一项。
             fireIntervalAdded(this, index, index);
         }
+
     }
 
     /** 列表重复使用同一个渲染器来显示每页的页码、缩略图和选中状态。 */
