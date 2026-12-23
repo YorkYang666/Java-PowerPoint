@@ -1,0 +1,18 @@
+package slides.model;
+
+import java.awt.geom.Point2D;
+import java.awt.geom.Rectangle2D;
+
+/** 提供对象选取和移动所需的页面坐标。 */
+public interface MovableSlideElement extends SlideElement {
+    /** 返回对象在页面上的边界。 */
+    Rectangle2D getBounds();
+
+    /** 默认使用边界命中，线条等对象可以按自身轮廓判断。 */
+    default boolean hitTest(Point2D point) {
+        return getBounds().contains(point);
+    }
+
+    /** 返回移到指定左上角的对象，原对象保持不变。 */
+    MovableSlideElement movedTo(double x, double y);
+}

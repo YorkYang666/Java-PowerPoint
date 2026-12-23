@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.Objects;
 
 /** 幻灯片中的文本框，位置、字号和排版都使用页面逻辑坐标。 */
-public final class TextBox implements SlideElement {
+public final class TextBox implements MovableSlideElement {
     public static final int PADDING = 6;
     private static final FontRenderContext FONT_CONTEXT = new FontRenderContext(null, true, true);
     private static final String TEXT_DOES_NOT_FIT = "文字超出单页范围，请缩短内容或减小字号。";
@@ -26,9 +26,9 @@ public final class TextBox implements SlideElement {
     private final Color color;
     private final double width;
     private final Rectangle2D.Double bounds;
-    private final List<Line> lines = new ArrayList<>();
-    private final float textX;
-    private final float textY;
+    private final List<Line> lines;
+    private final float insetX;
+    private final float insetY;
 
     /**
      * 以指定位置为左上角插入文字，接近页边时将整个文本框移入页面。
@@ -52,18 +52,30 @@ public final class TextBox implements SlideElement {
             throw new IllegalArgumentException("请输入文字。");
         }
 
-        Rectangle2D textBounds = layoutText();
+        List<Line> layoutLines = new ArrayList<>();
+        Rectangle2D textBounds = layoutText(layoutLines);
         double contentWidth = textBounds.getWidth() + 2 * PADDING;
         double height = textBounds.getHeight() + 2 * PADDING;
-        double occupiedWidth = Math.max(width, contentWidth);
-        if (occupiedWidth > Slide.WIDTH || height > Slide.HEIGHT) {
+        if (contentWidth > Slide.WIDTH || height > Slide.HEIGHT) {
             throw new IllegalArgumentException(TEXT_DOES_NOT_FIT);
         }
-        double x = Math.max(0, Math.min(origin.getX(), Slide.WIDTH - occupiedWidth));
+        double x = Math.max(0, Math.min(origin.getX(), Slide.WIDTH - contentWidth));
         double y = Math.max(0, Math.min(origin.getY(), Slide.HEIGHT - height));
         bounds = new Rectangle2D.Double(x, y, contentWidth, height);
-        textX = (float) (x + PADDING - textBounds.getMinX());
-        textY = (float) (y + PADDING - textBounds.getMinY());
+        lines = List.copyOf(layoutLines);
+        insetX = (float) (PADDING - textBounds.getMinX());
+        insetY = (float) (PADDING - textBounds.getMinY());
+    }
+
+    private TextBox(TextBox original, double x, double y) {
+        text = original.text;
+        font = original.font;
+        color = original.color;
+        width = original.width;
+        bounds = new Rectangle2D.Double(x, y, original.bounds.width, original.bounds.height);
+        lines = original.lines;
+        insetX = original.insetX;
+        insetY = original.insetY;
     }
 
     public String getText() {
@@ -84,12 +96,19 @@ public final class TextBox implements SlideElement {
     }
 
     /** 返回文字区域的逻辑边界，可用于在画布上命中文本框。 */
+    @Override
     public Rectangle2D getBounds() {
         return (Rectangle2D) bounds.clone();
     }
 
+    /** 移动时复用文字排版，只改变文本框在页面上的位置。 */
+    @Override
+    public TextBox movedTo(double x, double y) {
+        return new TextBox(this, x, y);
+    }
+
     /** 按逻辑宽度自动换行，缓存各行的排版供主画布和缩略图共用。 */
-    private Rectangle2D layoutText() {
+    private Rectangle2D layoutText(List<Line> layoutLines) {
         double left = 0;
         double right = 0;
         double top = 0;
@@ -107,7 +126,7 @@ public final class TextBox implements SlideElement {
                 TextLayout layout = measurer.nextLayout((float) (width - 2 * PADDING));
                 float baseline = nextLineTop + layout.getAscent();
                 nextLineTop = baseline + layout.getDescent() + layout.getLeading();
-                lines.add(new Line(layout, baseline));
+                layoutLines.add(new Line(layout, baseline));
 
                 // 同时考虑行高和实际字形范围，避免斜体等字形伸出文本框。
                 Rectangle2D ink = layout.getBounds();
@@ -126,6 +145,8 @@ public final class TextBox implements SlideElement {
     @Override
     public void paint(Graphics2D graphics) {
         graphics.setColor(color);
+        float textX = (float) (bounds.x + insetX);
+        float textY = (float) (bounds.y + insetY);
         for (Line line : lines) {
             line.layout().draw(graphics, textX, textY + line.baseline());
         }

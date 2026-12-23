@@ -1,37 +1,14 @@
 package slides.ui;
 
 import slides.model.Slide;
-import slides.model.SlideElement;
 import slides.model.TextBox;
 
-import javax.swing.AbstractAction;
-import javax.swing.Action;
-import javax.swing.BorderFactory;
-import javax.swing.JButton;
-import javax.swing.JColorChooser;
-import javax.swing.JComboBox;
-import javax.swing.JComponent;
-import javax.swing.JFormattedTextField;
-import javax.swing.JLabel;
-import javax.swing.JPanel;
-import javax.swing.JRootPane;
-import javax.swing.JSpinner;
-import javax.swing.JToolBar;
-import javax.swing.KeyStroke;
-import javax.swing.SpinnerNumberModel;
-import javax.swing.SwingUtilities;
-import java.awt.Color;
-import java.awt.Cursor;
-import java.awt.Dimension;
-import java.awt.FlowLayout;
-import java.awt.Font;
+import javax.swing.*;
+import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
 import java.awt.geom.Point2D;
-import java.util.List;
 
 /** 管理画布上的文字输入、样式工具和草稿提交。 */
 final class TextEditing {
@@ -76,14 +53,6 @@ final class TextEditing {
         colorSample.setBorder(BorderFactory.createLineBorder(new Color(0xB4BDC8)));
         colorSample.setBackground(color);
 
-        canvas.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent event) {
-                if (SwingUtilities.isLeftMouseButton(event)) {
-                    handleClick(event);
-                }
-            }
-        });
         keys.registerKeyboardAction(event -> cancel(),
                 KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
         keys.registerKeyboardAction(event -> finishEditing(),
@@ -123,37 +92,13 @@ final class TextEditing {
         status.setText(active ? "单击页面放置文本框，按 Esc 取消" : "");
     }
 
-    private void handleClick(MouseEvent event) {
-        if (!finishEditing()) {
-            return;
-        }
-        Point2D point = canvas.getPagePoint(event.getPoint());
-        if (point == null) {
-            return;
-        }
-        if (placing) {
-            begin(point, null);
-        } else if (event.getClickCount() == 2) {
-            TextBox box = findTextBox(point);
-            if (box != null) {
-                begin(point, box);
-            }
-        }
+    boolean isPlacing() {
+        return placing;
     }
 
-    /** 从顶层向下查找，优先编辑鼠标命中的最上层文本框。 */
-    private TextBox findTextBox(Point2D point) {
-        List<SlideElement> elements = canvas.getSlide().getElements();
-        for (int index = elements.size() - 1; index >= 0; index--) {
-            if (elements.get(index) instanceof TextBox box && box.getBounds().contains(point)) {
-                return box;
-            }
-        }
-        return null;
-    }
-
-    private void begin(Point2D point, TextBox original) {
+    void begin(Point2D point, TextBox original) {
         setPlacing(false);
+        canvas.setSelectedElement(original);
         Font font = original == null ? DEFAULT_FONT : original.getFont();
         color = original == null ? DEFAULT_COLOR : original.getColor();
         size.setValue(font.getSize());
@@ -197,6 +142,7 @@ final class TextEditing {
             } else {
                 slide.replaceElement(original, draft);
             }
+            canvas.setSelectedElement(draft);
             onCommit.run();
         }
         cancel();

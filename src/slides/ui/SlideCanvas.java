@@ -1,5 +1,6 @@
 package slides.ui;
 
+import slides.model.MovableSlideElement;
 import slides.model.Slide;
 import slides.model.SlideElement;
 
@@ -15,9 +16,12 @@ import java.awt.geom.Rectangle2D;
 @SuppressWarnings("serial")
 final class SlideCanvas extends JPanel {
     private static final Color PAGE_BORDER = new Color(0xCFD7E1);
+    private static final Color SELECTION_BORDER = new Color(0x2875BD);
 
     private Slide slide;
     private InlineTextEditor textEditor;
+    private MovableSlideElement selectedElement;
+    private MovableSlideElement movePreview;
 
     SlideCanvas() {
         // 编辑控件由页面视口定位，缩略图只使用绘制部分。
@@ -27,11 +31,30 @@ final class SlideCanvas extends JPanel {
     // 切换显示的页面后，请 Swing 在下一次重绘时刷新画布。
     void setSlide(Slide slide) {
         this.slide = slide;
+        selectedElement = null;
+        movePreview = null;
         repaint();
     }
 
     Slide getSlide() {
         return slide;
+    }
+
+    MovableSlideElement getSelectedElement() {
+        return selectedElement;
+    }
+
+    void setSelectedElement(MovableSlideElement element) {
+        if (selectedElement != element || movePreview != null) {
+            selectedElement = element;
+            movePreview = null;
+            repaint();
+        }
+    }
+
+    void setMovePreview(MovableSlideElement element) {
+        movePreview = element;
+        repaint();
     }
 
     InlineTextEditor getTextEditor() {
@@ -100,7 +123,9 @@ final class SlideCanvas extends JPanel {
                 // 每个元素使用独立的绘图上下文，避免颜色和变换影响后续元素。
                 Graphics2D elementGraphics = (Graphics2D) pageGraphics.create();
                 try {
-                    element.paint(elementGraphics);
+                    SlideElement visibleElement = element == selectedElement && movePreview != null
+                            ? movePreview : element;
+                    visibleElement.paint(elementGraphics);
                 } finally {
                     elementGraphics.dispose();
                 }
@@ -114,8 +139,22 @@ final class SlideCanvas extends JPanel {
         try {
             borderGraphics.setColor(PAGE_BORDER);
             borderGraphics.draw(pageBounds);
+            if (selectedElement != null && textEditor == null) {
+                paintSelection(borderGraphics, viewport);
+            }
         } finally {
             borderGraphics.dispose();
         }
+    }
+
+    /** 选中边框使用组件坐标，在不同缩放比例下保持同样的线宽。 */
+    private void paintSelection(Graphics2D graphics, SlideViewport viewport) {
+        MovableSlideElement visibleElement = movePreview == null ? selectedElement : movePreview;
+        Rectangle2D bounds = viewport.toComponentTransform()
+                .createTransformedShape(visibleElement.getBounds()).getBounds2D();
+        double gap = 2;
+        graphics.setColor(SELECTION_BORDER);
+        graphics.draw(new Rectangle2D.Double(bounds.getX() - gap, bounds.getY() - gap,
+                bounds.getWidth() + 2 * gap, bounds.getHeight() + 2 * gap));
     }
 }

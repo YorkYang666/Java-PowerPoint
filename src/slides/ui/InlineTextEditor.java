@@ -147,7 +147,8 @@ final class InlineTextEditor extends JScrollPane {
         double y = bounds == null ? Math.min(origin.getY(), Slide.HEIGHT - height) : bounds.getY();
         int left = (int) Math.round(viewport.x() + x * scale);
         int top = (int) Math.round(viewport.y() + y * scale);
-        int right = (int) Math.round(viewport.x() + (x + width) * scale);
+        // 已移动到右侧的文本框仍从原位置打开，编辑区域限制在白色页面内。
+        int right = (int) Math.round(viewport.x() + Math.min(x + width, Slide.WIDTH) * scale);
         int pageBottom = (int) Math.round(viewport.getComponentBounds().getMaxY());
         int bottom = Math.min(pageBottom, top + (int) Math.ceil(height * scale) + 4);
         setBounds(left, top, Math.max(1, right - left), Math.max(1, bottom - top));

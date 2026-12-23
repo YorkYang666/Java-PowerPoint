@@ -3,35 +3,10 @@ package slides.ui;
 import slides.model.Presentation;
 import slides.model.Slide;
 
-import javax.swing.AbstractAction;
-import javax.swing.AbstractListModel;
-import javax.swing.Action;
-import javax.swing.BorderFactory;
-import javax.swing.JFrame;
-import javax.swing.JLabel;
-import javax.swing.JList;
-import javax.swing.JMenu;
-import javax.swing.JMenuBar;
-import javax.swing.JOptionPane;
-import javax.swing.JPanel;
-import javax.swing.JScrollPane;
-import javax.swing.JToolBar;
-import javax.swing.KeyStroke;
-import javax.swing.ListCellRenderer;
-import javax.swing.ListSelectionModel;
-import javax.swing.SwingConstants;
+import javax.swing.*;
 import javax.swing.border.Border;
-import java.awt.BorderLayout;
-import java.awt.Color;
-import java.awt.Component;
-import java.awt.Dimension;
-import java.awt.Font;
-import java.awt.Toolkit;
-import java.awt.event.ActionEvent;
-import java.awt.event.InputEvent;
-import java.awt.event.KeyEvent;
-import java.awt.event.WindowAdapter;
-import java.awt.event.WindowEvent;
+import java.awt.*;
+import java.awt.event.*;
 
 /** 连接文稿、页列表和主画布，所有切页操作通过列表选择同步。 */
 @SuppressWarnings("serial")
@@ -63,6 +38,9 @@ public final class EditorFrame extends JFrame {
     /** 创建编辑器界面，并打开一份含有一张空白页的文稿。 */
     public EditorFrame() {
         textEditing = new TextEditing(canvas, getRootPane(), toolStatus, this::markSlideChanged);
+        ObjectInteraction objectInteraction = new ObjectInteraction(canvas, textEditing, this::markSlideChanged);
+        canvas.addMouseListener(objectInteraction);
+        canvas.addMouseMotionListener(objectInteraction);
         // 使用操作系统的菜单快捷键修饰键，例如 Windows 的 Ctrl。
         int shortcutMask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
         newDocumentAction = createAction("新建文稿",
