@@ -1,8 +1,6 @@
 package slides.ui;
 
-import slides.model.MovableSlideElement;
-import slides.model.Slide;
-import slides.model.SlideElement;
+import slides.model.*;
 
 import javax.swing.JPanel;
 import java.awt.Color;
@@ -17,11 +15,13 @@ import java.awt.geom.Rectangle2D;
 final class SlideCanvas extends JPanel {
     private static final Color PAGE_BORDER = new Color(0xCFD7E1);
     private static final Color SELECTION_BORDER = new Color(0x2875BD);
+    private static final int HANDLE_SIZE = 7;
+    private static final int HANDLE_HIT_RADIUS = 6;
 
     private Slide slide;
     private InlineTextEditor textEditor;
     private MovableSlideElement selectedElement;
-    private MovableSlideElement movePreview;
+    private MovableSlideElement elementPreview;
     private SlideElement drawingPreview;
 
     SlideCanvas() {
@@ -33,7 +33,7 @@ final class SlideCanvas extends JPanel {
     void setSlide(Slide slide) {
         this.slide = slide;
         selectedElement = null;
-        movePreview = null;
+        elementPreview = null;
         drawingPreview = null;
         repaint();
     }
@@ -47,16 +47,38 @@ final class SlideCanvas extends JPanel {
     }
 
     void setSelectedElement(MovableSlideElement element) {
-        if (selectedElement != element || movePreview != null) {
+        if (selectedElement != element || elementPreview != null) {
             selectedElement = element;
-            movePreview = null;
+            elementPreview = null;
             repaint();
         }
     }
 
-    void setMovePreview(MovableSlideElement element) {
-        movePreview = element;
+    MovableSlideElement getElementPreview() {
+        return elementPreview;
+    }
+
+    void setElementPreview(MovableSlideElement element) {
+        elementPreview = element;
         repaint();
+    }
+
+    ResizeHandle findResizeHandle(Point2D point) {
+        SlideViewport viewport = getViewport();
+        if (viewport == null || textEditor != null || !(selectedElement instanceof ResizableSlideElement element)) {
+            return null;
+        }
+        Rectangle2D outline = selectionBounds(element, viewport);
+        ResizeHandle nearest = null;
+        double nearestDistanceSquared = HANDLE_HIT_RADIUS * HANDLE_HIT_RADIUS;
+        for (ResizeHandle handle : element.getResizeHandles()) {
+            double distanceSquared = handle.centerOf(outline).distanceSq(point);
+            if (distanceSquared <= nearestDistanceSquared) {
+                nearest = handle;
+                nearestDistanceSquared = distanceSquared;
+            }
+        }
+        return nearest;
     }
 
     void setDrawingPreview(SlideElement element) {
@@ -127,8 +149,8 @@ final class SlideCanvas extends JPanel {
                 if (textEditor != null && element == textEditor.getOriginal()) {
                     continue;
                 }
-                SlideElement visibleElement = element == selectedElement && movePreview != null
-                        ? movePreview : element;
+                SlideElement visibleElement = element == selectedElement && elementPreview != null
+                        ? elementPreview : element;
                 paintElement(pageGraphics, visibleElement);
             }
             if (drawingPreview != null) {
@@ -163,12 +185,28 @@ final class SlideCanvas extends JPanel {
 
     /** 选中边框使用组件坐标，在不同缩放比例下保持同样的线宽。 */
     private void paintSelection(Graphics2D graphics, SlideViewport viewport) {
-        MovableSlideElement visibleElement = movePreview == null ? selectedElement : movePreview;
-        Rectangle2D bounds = viewport.toComponentTransform()
-                .createTransformedShape(visibleElement.getBounds()).getBounds2D();
-        double gap = 2;
+        MovableSlideElement visibleElement = elementPreview == null ? selectedElement : elementPreview;
+        Rectangle2D outline = selectionBounds(visibleElement, viewport);
         graphics.setColor(SELECTION_BORDER);
-        graphics.draw(new Rectangle2D.Double(bounds.getX() - gap, bounds.getY() - gap,
-                bounds.getWidth() + 2 * gap, bounds.getHeight() + 2 * gap));
+        graphics.draw(outline);
+        if (visibleElement instanceof ResizableSlideElement element) {
+            for (ResizeHandle handle : element.getResizeHandles()) {
+                Point2D center = handle.centerOf(outline);
+                Rectangle2D square = new Rectangle2D.Double(center.getX() - HANDLE_SIZE / 2.0,
+                        center.getY() - HANDLE_SIZE / 2.0, HANDLE_SIZE, HANDLE_SIZE);
+                graphics.setColor(Color.WHITE);
+                graphics.fill(square);
+                graphics.setColor(SELECTION_BORDER);
+                graphics.draw(square);
+            }
+        }
+    }
+
+    private Rectangle2D selectionBounds(MovableSlideElement element, SlideViewport viewport) {
+        Rectangle2D bounds = viewport.toComponentTransform()
+                .createTransformedShape(element.getBounds()).getBounds2D();
+        double gap = 2;
+        return new Rectangle2D.Double(bounds.getX() - gap, bounds.getY() - gap,
+                bounds.getWidth() + 2 * gap, bounds.getHeight() + 2 * gap);
     }
 }

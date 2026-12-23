@@ -1,11 +1,9 @@
 package slides.ui;
 
-import slides.model.MovableSlideElement;
-import slides.model.Slide;
-import slides.model.SlideElement;
-import slides.model.TextBox;
+import slides.model.*;
 
 import javax.swing.SwingUtilities;
+import java.awt.Cursor;
 import java.awt.Point;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -13,7 +11,7 @@ import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.util.List;
 
-/** 处理主画布上的对象命中、选取和拖动。 */
+/** 处理主画布上的对象命中、选取、移动和缩放。 */
 final class ObjectInteraction extends MouseAdapter {
     static final int DRAG_THRESHOLD = 4;
     private static final double HIT_TOLERANCE = 5;
@@ -49,14 +47,36 @@ final class ObjectInteraction extends MouseAdapter {
             return;
         }
 
-        Point2D pagePoint = canvas.getPagePoint(event.getPoint());
+        Point componentPoint = event.getPoint();
+        ResizeHandle handle = canvas.findResizeHandle(componentPoint);
+        if (handle != null && canvas.getSelectedElement() instanceof ResizableSlideElement selected) {
+            // 手柄可略伸出白色页面，仍使用当前视口计算拖动量。
+            drag = new Drag(selected, componentPoint, canvas.getViewport().toSlidePoint(componentPoint), handle);
+            return;
+        }
+
+        Point2D pagePoint = canvas.getPagePoint(componentPoint);
         MovableSlideElement selected = findObject(pagePoint);
         canvas.setSelectedElement(selected);
         if (selected != null) {
-            Rectangle2D bounds = selected.getBounds();
-            // 记住鼠标在对象边界内的偏移，拖动时保持原来的抓取点。
-            drag = new Drag(selected, event.getPoint(),
-                    pagePoint.getX() - bounds.getX(), pagePoint.getY() - bounds.getY());
+            drag = new Drag(selected, componentPoint, pagePoint, null);
+        }
+    }
+
+    @Override
+    public void mouseMoved(MouseEvent event) {
+        if (shapeDrawing.isActive() || textEditing.isPlacing()) {
+            return;
+        }
+        ResizeHandle handle = canvas.findResizeHandle(event.getPoint());
+        int cursor = handle == null ? Cursor.DEFAULT_CURSOR : switch (handle) {
+            case LEFT, RIGHT -> Cursor.E_RESIZE_CURSOR;
+            case TOP, BOTTOM -> Cursor.N_RESIZE_CURSOR;
+            case TOP_LEFT, BOTTOM_RIGHT -> Cursor.NW_RESIZE_CURSOR;
+            case TOP_RIGHT, BOTTOM_LEFT -> Cursor.NE_RESIZE_CURSOR;
+        };
+        if (canvas.getCursor().getType() != cursor) {
+            canvas.setCursor(Cursor.getPredefinedCursor(cursor));
         }
     }
 
@@ -75,7 +95,10 @@ final class ObjectInteraction extends MouseAdapter {
 
         dragStarted = true;
         // 拖动时只替换画布中的绘制对象，文稿和缩略图继续显示原位置。
-        canvas.setMovePreview(positionAt(event.getPoint()));
+        MovableSlideElement preview = adjustedAt(event.getPoint());
+        if (preview != null) {
+            canvas.setElementPreview(preview);
+        }
     }
 
     @Override
@@ -88,14 +111,22 @@ final class ObjectInteraction extends MouseAdapter {
             return;
         }
         if (dragStarted && drag != null && canvas.getSelectedElement() == drag.original()) {
-            MovableSlideElement moved = positionAt(event.getPoint());
-            if (moved != drag.original()) {
-                canvas.getSlide().replaceElement(drag.original(), moved);
+            MovableSlideElement adjusted = adjustedAt(event.getPoint());
+            if (adjusted == null) {
+                // 拖到无法排下的宽度时，保留最后一次可用的预览。
+                adjusted = canvas.getElementPreview();
+                if (adjusted == null) {
+                    adjusted = drag.original();
+                }
+            }
+            if (adjusted != drag.original()) {
+                canvas.getSlide().replaceElement(drag.original(), adjusted);
                 onCommit.run();
             }
-            canvas.setSelectedElement(moved);
+            canvas.setSelectedElement(adjusted);
         }
         drag = null;
+        mouseMoved(event);
     }
 
     @Override
@@ -110,7 +141,8 @@ final class ObjectInteraction extends MouseAdapter {
             if (point != null) {
                 textEditing.begin(point, null);
             }
-        } else if (event.getClickCount() == 2 && findObject(point) instanceof TextBox box) {
+        } else if (event.getClickCount() == 2 && canvas.findResizeHandle(event.getPoint()) == null
+                && findObject(point) instanceof TextBox box) {
             textEditing.begin(point, box);
         }
     }
@@ -131,22 +163,28 @@ final class ObjectInteraction extends MouseAdapter {
         return null;
     }
 
-    private MovableSlideElement positionAt(Point point) {
+    private MovableSlideElement adjustedAt(Point point) {
         SlideViewport viewport = canvas.getViewport();
         if (viewport == null) {
             return drag.original();
         }
-        // 允许鼠标移出页面，最后把对象的位置限制在页边。
+        // 使用相对按下位置的逻辑坐标差，让对象和手柄都保留原抓取偏移。
         Point2D pagePoint = viewport.toSlidePoint(point);
+        double dx = pagePoint.getX() - drag.pageStart().getX();
+        double dy = pagePoint.getY() - drag.pageStart().getY();
         Rectangle2D bounds = drag.original().getBounds();
-        double x = Math.max(0, Math.min(pagePoint.getX() - drag.offsetX(), Slide.WIDTH - bounds.getWidth()));
-        double y = Math.max(0, Math.min(pagePoint.getY() - drag.offsetY(), Slide.HEIGHT - bounds.getHeight()));
+        if (drag.handle() != null && drag.original() instanceof ResizableSlideElement element) {
+            return element.resizedBy(drag.handle(), dx, dy);
+        }
+
+        double x = Math.max(0, Math.min(bounds.getX() + dx, Slide.WIDTH - bounds.getWidth()));
+        double y = Math.max(0, Math.min(bounds.getY() + dy, Slide.HEIGHT - bounds.getHeight()));
         if (Point2D.distanceSq(x, y, bounds.getX(), bounds.getY()) < 1e-12) {
             return drag.original();
         }
         return drag.original().movedTo(x, y);
     }
 
-    private record Drag(MovableSlideElement original, Point pressedAt, double offsetX, double offsetY) {
+    private record Drag(MovableSlideElement original, Point pressedAt, Point2D pageStart, ResizeHandle handle) {
     }
 }

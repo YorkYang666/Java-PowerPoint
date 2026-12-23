@@ -8,7 +8,11 @@ import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.plaf.basic.BasicTextAreaUI;
+import javax.swing.text.Element;
 import javax.swing.text.JTextComponent;
+import javax.swing.text.View;
+import javax.swing.text.WrappedPlainView;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Insets;
@@ -40,7 +44,7 @@ final class InlineTextEditor extends JScrollPane {
         if (original == null) {
             double x = Math.min(point.getX(), Slide.WIDTH - MIN_WIDTH);
             origin = new Point2D.Double(x, point.getY());
-            width = Math.min(DEFAULT_WIDTH, Slide.WIDTH - x);
+            width = Slide.WIDTH - x;
         } else {
             Rectangle2D bounds = original.getBounds();
             origin = new Point2D.Double(bounds.getX(), bounds.getY());
@@ -50,6 +54,18 @@ final class InlineTextEditor extends JScrollPane {
 
         input.setLineWrap(true);
         input.setWrapStyleWord(true);
+        input.setUI(new BasicTextAreaUI() {
+            @Override
+            public View create(Element element) {
+                return new WrappedPlainView(element, true) {
+                    @Override
+                    protected int calculateBreakPosition(int start, int limit) {
+                        int end = draft == null ? -1 : draft.lineEnd(start, limit);
+                        return end < 0 ? super.calculateBreakPosition(start, limit) : end;
+                    }
+                };
+            }
+        });
         input.setTabSize(4);
         input.setOpaque(false);
         input.setForeground(color);
@@ -77,7 +93,16 @@ final class InlineTextEditor extends JScrollPane {
     }
 
     void focusInput() {
-        input.requestFocusInWindow();
+        if (input.isShowing()) {
+            input.requestFocusInWindow();
+        }
+    }
+
+    @Override
+    public void removeNotify() {
+        // 编辑控件移出画布时，立即停掉光标闪烁。
+        input.getCaret().setVisible(false);
+        super.removeNotify();
     }
 
     void finishInput() {
@@ -115,7 +140,8 @@ final class InlineTextEditor extends JScrollPane {
             return;
         }
         try {
-            draft = new TextBox(origin, width, text, font, color);
+            draft = original == null ? TextBox.fitToPage(origin, width, text, font, color)
+                    : original.withText(text, font, color);
         } catch (IllegalArgumentException exception) {
             validationError = exception.getMessage();
         }
@@ -138,20 +164,52 @@ final class InlineTextEditor extends JScrollPane {
 
         Rectangle2D bounds = draft == null ? null : draft.getBounds();
         double height = font.getSize2D() * 1.35 + 2 * TextBox.PADDING;
+        double layoutWidth = original == null ? Math.min(DEFAULT_WIDTH, width) : width;
+        double x = origin.getX();
         if (bounds != null) {
             height = bounds.getHeight();
+            // 自动宽度的编辑区从默认尺寸起随内容展开。
+            layoutWidth = draft.hasFixedWidth() ? draft.getWidth()
+                    : Math.min(draft.getWidth(), Math.max(DEFAULT_WIDTH, bounds.getWidth() + TextBox.PADDING));
+            x = bounds.getX();
         } else if (validationError != null) {
+            // 整页仍放不下时，尽量腾出编辑空间并通过滚动查看完整草稿。
             height = Slide.HEIGHT;
+            if (original == null || !original.hasFixedWidth()) {
+                layoutWidth = Slide.WIDTH;
+                x = 0;
+            }
         }
-        double x = bounds == null ? origin.getX() : bounds.getX();
         double y = bounds == null ? Math.min(origin.getY(), Slide.HEIGHT - height) : bounds.getY();
         int left = (int) Math.round(viewport.x() + x * scale);
         int top = (int) Math.round(viewport.y() + y * scale);
         // 已移动到右侧的文本框仍从原位置打开，编辑区域限制在白色页面内。
-        int right = (int) Math.round(viewport.x() + Math.min(x + width, Slide.WIDTH) * scale);
+        int right = (int) Math.round(viewport.x() + Math.min(x + layoutWidth, Slide.WIDTH) * scale);
+        int editorWidth = Math.max(1, right - left);
+        int pageTop = (int) Math.round(viewport.y());
         int pageBottom = (int) Math.round(viewport.getComponentBounds().getMaxY());
-        int bottom = Math.min(pageBottom, top + (int) Math.ceil(height * scale) + 4);
-        setBounds(left, top, Math.max(1, right - left), Math.max(1, bottom - top));
+        // 单纯重新打开已放置的文本框时，保留它的左上角位置。
+        int availableHeight = Math.max(1, pageBottom - (draft != null && draft == original ? top : pageTop));
+        // 先按无滚动条的宽度测量，避免滚动条占宽后额外换行。
+        int inputHeight = validationError == null ? measureInputHeight(editorWidth) : availableHeight;
+        int scrollPolicy = validationError != null || inputHeight > availableHeight
+                ? VERTICAL_SCROLLBAR_AS_NEEDED : VERTICAL_SCROLLBAR_NEVER;
+        if (getVerticalScrollBarPolicy() != scrollPolicy) {
+            setVerticalScrollBarPolicy(scrollPolicy);
+        }
+        int editorHeight = Math.max(1, Math.min(availableHeight, Math.max((int) Math.ceil(height * scale), inputHeight)));
+        setBounds(left, Math.min(top, pageBottom - editorHeight), editorWidth, editorHeight);
+    }
+
+    private int measureInputHeight(int editorWidth) {
+        Insets inputInsets = input.getInsets();
+        Insets frameInsets = getInsets();
+        int contentWidth = editorWidth - frameInsets.left - frameInsets.right
+                - inputInsets.left - inputInsets.right;
+        View rootView = input.getUI().getRootView(input);
+        rootView.setSize(Math.max(1, contentWidth), Integer.MAX_VALUE);
+        return (int) Math.ceil(rootView.getPreferredSpan(View.Y_AXIS))
+                + frameInsets.top + frameInsets.bottom + inputInsets.top + inputInsets.bottom;
     }
 
     static void observeText(JTextComponent input, Runnable changed) {
