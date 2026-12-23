@@ -24,6 +24,7 @@ public final class EditorFrame extends JFrame {
     private final JLabel pageStatus = new JLabel();
     private final JLabel toolStatus = new JLabel("", SwingConstants.CENTER);
     private final TextEditing textEditing;
+    private final ShapeDrawing shapeDrawing;
 
     // 同一个操作可由菜单、工具栏按钮或菜单快捷键触发。
     private final Action newDocumentAction;
@@ -37,8 +38,10 @@ public final class EditorFrame extends JFrame {
 
     /** 创建编辑器界面，并打开一份含有一张空白页的文稿。 */
     public EditorFrame() {
-        textEditing = new TextEditing(canvas, getRootPane(), toolStatus, this::markSlideChanged);
-        ObjectInteraction objectInteraction = new ObjectInteraction(canvas, textEditing, this::markSlideChanged);
+        shapeDrawing = new ShapeDrawing(canvas, toolStatus, this::prepareDrawing, this::markSlideChanged);
+        textEditing = new TextEditing(canvas, getRootPane(), toolStatus, this::markSlideChanged, shapeDrawing::cancel);
+        ObjectInteraction objectInteraction = new ObjectInteraction(canvas, textEditing, shapeDrawing,
+                this::markSlideChanged);
         canvas.addMouseListener(objectInteraction);
         canvas.addMouseMotionListener(objectInteraction);
         // 使用操作系统的菜单快捷键修饰键，例如 Windows 的 Ctrl。
@@ -67,7 +70,7 @@ public final class EditorFrame extends JFrame {
 
         // 装配主窗口的菜单、工具栏、页面列表、画布和状态栏。
         setJMenuBar(createMenuBar());
-        add(createToolBar(), BorderLayout.NORTH);
+        add(createToolBars(), BorderLayout.NORTH);
         add(createSidebar(), BorderLayout.WEST);
         canvas.setBackground(WORKSPACE);
         canvas.setBorder(BorderFactory.createEmptyBorder(28, 32, 28, 32));
@@ -98,18 +101,15 @@ public final class EditorFrame extends JFrame {
 
         JMenu insertMenu = new JMenu("插入");
         insertMenu.add(textEditing.getInsertAction());
+        insertMenu.addSeparator();
+        shapeDrawing.addToMenu(insertMenu);
         menuBar.add(insertMenu);
         return menuBar;
     }
 
-    /** 复用菜单的操作，让翻页按钮和对应菜单项共用启用状态。 */
-    private JToolBar createToolBar() {
-        JToolBar toolBar = new JToolBar();
-        toolBar.setFloatable(false);
-        toolBar.setBackground(Color.WHITE);
-        toolBar.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, DIVIDER),
-                BorderFactory.createEmptyBorder(6, 12, 6, 12)));
+    /** 分两行放置文稿、文字和图形工具，让画布缩小时仍能操作。 */
+    private JPanel createToolBars() {
+        JToolBar toolBar = createToolBar();
         toolBar.add(newDocumentAction);
         toolBar.addSeparator(new Dimension(12, 1));
         toolBar.add(addSlideAction);
@@ -119,6 +119,22 @@ public final class EditorFrame extends JFrame {
         toolBar.addSeparator(new Dimension(12, 1));
         toolBar.add(textEditing.getInsertAction());
         textEditing.addStyleControls(toolBar);
+
+        JToolBar shapes = createToolBar();
+        shapeDrawing.addToToolBar(shapes);
+        JPanel toolBars = new JPanel(new BorderLayout());
+        toolBars.add(toolBar, BorderLayout.NORTH);
+        toolBars.add(shapes, BorderLayout.SOUTH);
+        return toolBars;
+    }
+
+    private JToolBar createToolBar() {
+        JToolBar toolBar = new JToolBar();
+        toolBar.setFloatable(false);
+        toolBar.setBackground(Color.WHITE);
+        toolBar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, DIVIDER),
+                BorderFactory.createEmptyBorder(6, 12, 6, 12)));
         return toolBar;
     }
 
@@ -201,6 +217,14 @@ public final class EditorFrame extends JFrame {
         slideList.repaint();
     }
 
+    private boolean prepareDrawing() {
+        if (!textEditing.finishEditing()) {
+            return false;
+        }
+        textEditing.cancelPlacement();
+        return true;
+    }
+
     private void selectAdjacentSlide(int offset) {
         int index = slideList.getSelectedIndex() + offset;
         // 第一页和最后一页是翻页边界。
@@ -226,6 +250,7 @@ public final class EditorFrame extends JFrame {
             }
             canvas.setSlide(selected);
             textEditing.slideSelected(selected);
+            shapeDrawing.slideSelected(selected);
         }
         int index = slideList.getSelectedIndex();
         int count = slideListModel.getSize();

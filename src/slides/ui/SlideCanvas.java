@@ -22,6 +22,7 @@ final class SlideCanvas extends JPanel {
     private InlineTextEditor textEditor;
     private MovableSlideElement selectedElement;
     private MovableSlideElement movePreview;
+    private SlideElement drawingPreview;
 
     SlideCanvas() {
         // 编辑控件由页面视口定位，缩略图只使用绘制部分。
@@ -33,6 +34,7 @@ final class SlideCanvas extends JPanel {
         this.slide = slide;
         selectedElement = null;
         movePreview = null;
+        drawingPreview = null;
         repaint();
     }
 
@@ -54,6 +56,11 @@ final class SlideCanvas extends JPanel {
 
     void setMovePreview(MovableSlideElement element) {
         movePreview = element;
+        repaint();
+    }
+
+    void setDrawingPreview(SlideElement element) {
+        drawingPreview = element;
         repaint();
     }
 
@@ -120,15 +127,12 @@ final class SlideCanvas extends JPanel {
                 if (textEditor != null && element == textEditor.getOriginal()) {
                     continue;
                 }
-                // 每个元素使用独立的绘图上下文，避免颜色和变换影响后续元素。
-                Graphics2D elementGraphics = (Graphics2D) pageGraphics.create();
-                try {
-                    SlideElement visibleElement = element == selectedElement && movePreview != null
-                            ? movePreview : element;
-                    visibleElement.paint(elementGraphics);
-                } finally {
-                    elementGraphics.dispose();
-                }
+                SlideElement visibleElement = element == selectedElement && movePreview != null
+                        ? movePreview : element;
+                paintElement(pageGraphics, visibleElement);
+            }
+            if (drawingPreview != null) {
+                paintElement(pageGraphics, drawingPreview);
             }
         } finally {
             pageGraphics.dispose();
@@ -144,6 +148,16 @@ final class SlideCanvas extends JPanel {
             }
         } finally {
             borderGraphics.dispose();
+        }
+    }
+
+    private void paintElement(Graphics2D pageGraphics, SlideElement element) {
+        // 每个元素使用独立的绘图上下文，避免颜色和变换影响后续元素。
+        Graphics2D elementGraphics = (Graphics2D) pageGraphics.create();
+        try {
+            element.paint(elementGraphics);
+        } finally {
+            elementGraphics.dispose();
         }
     }
 

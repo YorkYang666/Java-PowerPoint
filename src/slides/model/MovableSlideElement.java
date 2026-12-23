@@ -13,6 +13,11 @@ public interface MovableSlideElement extends SlideElement {
         return getBounds().contains(point);
     }
 
+    /** 容差使用页面坐标，细线可以用它扩大命中范围。 */
+    default boolean hitTest(Point2D point, double tolerance) {
+        return hitTest(point);
+    }
+
     /** 返回移到指定左上角的对象，原对象保持不变。 */
     MovableSlideElement movedTo(double x, double y);
 }

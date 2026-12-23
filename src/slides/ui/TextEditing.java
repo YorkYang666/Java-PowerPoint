@@ -22,6 +22,7 @@ final class TextEditing {
     private final SlideCanvas canvas;
     private final JLabel status;
     private final Runnable onCommit;
+    private final Runnable cancelDrawing;
     private final JSpinner size = new JSpinner(new SpinnerNumberModel(DEFAULT_FONT.getSize(), MIN_SIZE, MAX_SIZE, 1));
     private final JFormattedTextField sizeField = ((JSpinner.DefaultEditor) size.getEditor()).getTextField();
     // 下拉选项顺序对应 Font 的字形标记值。
@@ -32,6 +33,7 @@ final class TextEditing {
         @Override
         public void actionPerformed(ActionEvent event) {
             if (finishEditing()) {
+                cancelDrawing.run();
                 setPlacing(!placing);
             }
         }
@@ -40,10 +42,11 @@ final class TextEditing {
     private boolean placing;
     private Color color = DEFAULT_COLOR;
 
-    TextEditing(SlideCanvas canvas, JRootPane keys, JLabel status, Runnable onCommit) {
+    TextEditing(SlideCanvas canvas, JRootPane keys, JLabel status, Runnable onCommit, Runnable cancelDrawing) {
         this.canvas = canvas;
         this.status = status;
         this.onCommit = onCommit;
+        this.cancelDrawing = cancelDrawing;
         setStyleControlsEnabled(false);
         sizeField.setFocusLostBehavior(JFormattedTextField.PERSIST);
         InlineTextEditor.observeText(sizeField, this::applyStyle);
@@ -53,7 +56,10 @@ final class TextEditing {
         colorSample.setBorder(BorderFactory.createLineBorder(new Color(0xB4BDC8)));
         colorSample.setBackground(color);
 
-        keys.registerKeyboardAction(event -> cancel(),
+        keys.registerKeyboardAction(event -> {
+            cancel();
+            cancelDrawing.run();
+        },
                 KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
         keys.registerKeyboardAction(event -> finishEditing(),
                 KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, InputEvent.CTRL_DOWN_MASK),
@@ -94,6 +100,12 @@ final class TextEditing {
 
     boolean isPlacing() {
         return placing;
+    }
+
+    void cancelPlacement() {
+        if (placing) {
+            setPlacing(false);
+        }
     }
 
     void begin(Point2D point, TextBox original) {

@@ -15,17 +15,21 @@ import java.util.List;
 
 /** 处理主画布上的对象命中、选取和拖动。 */
 final class ObjectInteraction extends MouseAdapter {
-    private static final int DRAG_THRESHOLD = 4;
+    static final int DRAG_THRESHOLD = 4;
+    private static final double HIT_TOLERANCE = 5;
 
     private final SlideCanvas canvas;
     private final TextEditing textEditing;
+    private final ShapeDrawing shapeDrawing;
     private final Runnable onCommit;
     private Drag drag;
     private boolean dragStarted;
+    private boolean drawingGesture;
 
-    ObjectInteraction(SlideCanvas canvas, TextEditing textEditing, Runnable onCommit) {
+    ObjectInteraction(SlideCanvas canvas, TextEditing textEditing, ShapeDrawing shapeDrawing, Runnable onCommit) {
         this.canvas = canvas;
         this.textEditing = textEditing;
+        this.shapeDrawing = shapeDrawing;
         this.onCommit = onCommit;
     }
 
@@ -36,6 +40,11 @@ final class ObjectInteraction extends MouseAdapter {
         }
         drag = null;
         dragStarted = false;
+        drawingGesture = shapeDrawing.isActive();
+        if (drawingGesture) {
+            shapeDrawing.startAt(event.getPoint());
+            return;
+        }
         if (textEditing.isPlacing() || !textEditing.finishEditing()) {
             return;
         }
@@ -53,6 +62,10 @@ final class ObjectInteraction extends MouseAdapter {
 
     @Override
     public void mouseDragged(MouseEvent event) {
+        if (drawingGesture) {
+            shapeDrawing.previewAt(event.getPoint());
+            return;
+        }
         if (drag == null || canvas.getSelectedElement() != drag.original()) {
             return;
         }
@@ -70,6 +83,10 @@ final class ObjectInteraction extends MouseAdapter {
         if (!SwingUtilities.isLeftMouseButton(event)) {
             return;
         }
+        if (drawingGesture) {
+            shapeDrawing.finishAt(event.getPoint());
+            return;
+        }
         if (dragStarted && drag != null && canvas.getSelectedElement() == drag.original()) {
             MovableSlideElement moved = positionAt(event.getPoint());
             if (moved != drag.original()) {
@@ -83,7 +100,8 @@ final class ObjectInteraction extends MouseAdapter {
 
     @Override
     public void mouseClicked(MouseEvent event) {
-        if (!SwingUtilities.isLeftMouseButton(event) || dragStarted || !textEditing.finishEditing()) {
+        if (!SwingUtilities.isLeftMouseButton(event) || drawingGesture || dragStarted
+                || !textEditing.finishEditing()) {
             return;
         }
 
@@ -102,9 +120,11 @@ final class ObjectInteraction extends MouseAdapter {
         if (point == null) {
             return null;
         }
+        // 将显示像素换算成页面距离，缩放窗口后细线仍有接近的可点范围。
+        double tolerance = HIT_TOLERANCE / canvas.getViewport().scale();
         List<SlideElement> elements = canvas.getSlide().getElements();
         for (int index = elements.size() - 1; index >= 0; index--) {
-            if (elements.get(index) instanceof MovableSlideElement element && element.hitTest(point)) {
+            if (elements.get(index) instanceof MovableSlideElement element && element.hitTest(point, tolerance)) {
                 return element;
             }
         }
