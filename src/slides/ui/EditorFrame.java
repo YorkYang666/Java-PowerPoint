@@ -44,6 +44,8 @@ public final class EditorFrame extends JFrame {
                 this::markSlideChanged);
         canvas.addMouseListener(objectInteraction);
         canvas.addMouseMotionListener(objectInteraction);
+        getRootPane().registerKeyboardAction(event -> objectInteraction.deleteSelected(),
+                KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
         // 使用操作系统的菜单快捷键修饰键，例如 Windows 的 Ctrl。
         int shortcutMask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
         newDocumentAction = createAction("新建文稿",

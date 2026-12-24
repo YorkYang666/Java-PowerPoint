@@ -11,7 +11,7 @@ import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.util.List;
 
-/** 处理主画布上的对象命中、选取、移动和缩放。 */
+/** 处理主画布上的对象选取、移动、缩放和删除。 */
 final class ObjectInteraction extends MouseAdapter {
     static final int DRAG_THRESHOLD = 4;
     private static final double HIT_TOLERANCE = 5;
@@ -29,6 +29,19 @@ final class ObjectInteraction extends MouseAdapter {
         this.textEditing = textEditing;
         this.shapeDrawing = shapeDrawing;
         this.onCommit = onCommit;
+    }
+
+    /** 删除当前选中的对象，文字输入时由编辑控件处理 Delete。 */
+    void deleteSelected() {
+        MovableSlideElement selected = canvas.getSelectedElement();
+        if (selected == null || canvas.getTextEditor() != null || textEditing.isPlacing()) {
+            return;
+        }
+        canvas.getSlide().removeElement(selected);
+        drag = null;
+        canvas.setSelectedElement(null);
+        canvas.setCursor(Cursor.getDefaultCursor());
+        onCommit.run();
     }
 
     @Override
