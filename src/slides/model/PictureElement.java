@@ -18,9 +18,13 @@ public final class PictureElement implements ResizableSlideElement {
         this(image, fitToSlide(image));
     }
 
-    private PictureElement(BufferedImage image, Rectangle2D bounds) {
+    PictureElement(BufferedImage image, Rectangle2D bounds) {
         this.image = image;
         this.bounds = bounds;
+    }
+
+    BufferedImage getImage() {
+        return image;
     }
 
     private static Rectangle2D fitToSlide(BufferedImage image) {

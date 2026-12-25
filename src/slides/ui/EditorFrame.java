@@ -2,6 +2,7 @@ package slides.ui;
 
 import slides.model.PictureElement;
 import slides.model.Presentation;
+import slides.model.PresentationFile;
 import slides.model.Slide;
 
 import javax.imageio.ImageIO;
@@ -12,6 +13,9 @@ import java.awt.*;
 import java.awt.event.*;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Locale;
 
 /** 连接文稿、页列表和主画布，所有切页操作通过列表选择同步。 */
 @SuppressWarnings("serial")
@@ -33,6 +37,9 @@ public final class EditorFrame extends JFrame {
 
     // 同一个操作可由菜单、工具栏按钮或菜单快捷键触发。
     private final Action newDocumentAction;
+    private final Action openDocumentAction;
+    private final Action saveDocumentAction;
+    private final Action saveAsAction;
     private final Action addSlideAction;
     private final Action previousSlideAction;
     private final Action nextSlideAction;
@@ -40,6 +47,7 @@ public final class EditorFrame extends JFrame {
     private final Action exitAction;
 
     private SlideListModel slideListModel;
+    private Path documentPath;
     private boolean documentChanged;
 
     /** 创建编辑器界面，并打开一份含有一张空白页的文稿。 */
@@ -56,6 +64,13 @@ public final class EditorFrame extends JFrame {
         int shortcutMask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
         newDocumentAction = createAction("新建文稿",
                 KeyStroke.getKeyStroke(KeyEvent.VK_N, shortcutMask), this::newDocument);
+        openDocumentAction = createAction("打开…",
+                KeyStroke.getKeyStroke(KeyEvent.VK_O, shortcutMask), this::openDocument);
+        saveDocumentAction = createAction("保存",
+                KeyStroke.getKeyStroke(KeyEvent.VK_S, shortcutMask), () -> saveDocument(false));
+        saveAsAction = createAction("另存为…",
+                KeyStroke.getKeyStroke(KeyEvent.VK_S, shortcutMask | InputEvent.SHIFT_DOWN_MASK),
+                () -> saveDocument(true));
         addSlideAction = createAction("添加空白页",
                 KeyStroke.getKeyStroke(KeyEvent.VK_M, shortcutMask), this::addSlide);
         previousSlideAction = createAction("上一页",
@@ -97,6 +112,10 @@ public final class EditorFrame extends JFrame {
         JMenuBar menuBar = new JMenuBar();
         JMenu fileMenu = new JMenu("文件");
         fileMenu.add(newDocumentAction);
+        fileMenu.add(openDocumentAction);
+        fileMenu.addSeparator();
+        fileMenu.add(saveDocumentAction);
+        fileMenu.add(saveAsAction);
         fileMenu.addSeparator();
         fileMenu.add(exitAction);
         menuBar.add(fileMenu);
@@ -203,14 +222,94 @@ public final class EditorFrame extends JFrame {
 
     /** 确认可以放弃当前更改后，换用新的文稿并定位到第一页。 */
     private void newDocument() {
-        if (!textEditing.finishEditing() || !confirmDiscardChanges()) {
+        if (textEditing.finishEditing() && confirmDocumentChange()) {
+            replaceDocument(new Presentation(), null);
+        }
+    }
+
+    private void openDocument() {
+        if (!textEditing.finishEditing()) {
             return;
         }
-        slideListModel = new SlideListModel(new Presentation());
-        slideList.setModel(slideListModel);
+        Path path = chooseDocumentPath(false);
+        if (path == null || !confirmDocumentChange()) {
+            return;
+        }
+        try {
+            Presentation presentation = PresentationFile.open(path);
+            replaceDocument(presentation, path);
+        } catch (IOException exception) {
+            showDocumentError("无法打开文稿", exception);
+        }
+    }
+
+    private void replaceDocument(Presentation presentation, Path path) {
+        documentPath = path;
         documentChanged = false;
+        slideListModel = new SlideListModel(presentation);
+        slideList.setModel(slideListModel);
         selectSlide(0);
-        setTitle("未命名文稿 - Java 幻灯片");
+        updateDocumentTitle();
+    }
+
+    private boolean saveDocument(boolean saveAs) {
+        if (!textEditing.finishEditing()) {
+            return false;
+        }
+        Path path = documentPath;
+        if (path == null || saveAs) {
+            path = chooseDocumentPath(true);
+            if (path == null || !confirmOverwrite(path)) {
+                return false;
+            }
+        }
+        try {
+            PresentationFile.save(slideListModel.presentation, path);
+            documentPath = path;
+            documentChanged = false;
+            updateDocumentTitle();
+            return true;
+        } catch (IOException exception) {
+            showDocumentError("无法保存文稿", exception);
+            return false;
+        }
+    }
+
+    private Path chooseDocumentPath(boolean saving) {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle(saving ? "保存文稿" : "打开文稿");
+        chooser.setAcceptAllFileFilterUsed(false);
+        String extension = PresentationFile.EXTENSION;
+        chooser.setFileFilter(new FileNameExtensionFilter("Java 幻灯片 (*" + extension + ")", extension.substring(1)));
+        if (documentPath != null) {
+            chooser.setCurrentDirectory(documentPath.getParent().toFile());
+            if (saving) {
+                chooser.setSelectedFile(documentPath.toFile());
+            }
+        }
+        int choice = saving ? chooser.showSaveDialog(this) : chooser.showOpenDialog(this);
+        if (choice != JFileChooser.APPROVE_OPTION) {
+            return null;
+        }
+        Path path = chooser.getSelectedFile().toPath().toAbsolutePath();
+        String name = path.getFileName().toString();
+        return saving && !name.toLowerCase(Locale.ROOT).endsWith(extension)
+                ? path.resolveSibling(name + extension) : path;
+    }
+
+    private boolean confirmOverwrite(Path path) {
+        return !Files.exists(path) || JOptionPane.showConfirmDialog(this,
+                "已存在同名文件「" + path.getFileName() + "」。要替换它吗？", "确认替换",
+                JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION;
+    }
+
+    private void showDocumentError(String title, IOException exception) {
+        JOptionPane.showMessageDialog(this, exception.getMessage(), title, JOptionPane.ERROR_MESSAGE);
+    }
+
+    private void updateDocumentTitle() {
+        String name = documentPath == null ? "未命名文稿" : documentPath.getFileName().toString();
+        setTitle(name + (documentChanged ? " *" : "") + " - Java 幻灯片");
     }
 
     /** 在当前页之后插入一张空白页，并将其选中。 */
@@ -220,12 +319,13 @@ public final class EditorFrame extends JFrame {
         }
         int index = slideList.getSelectedIndex() + 1;
         slideListModel.insertBlankSlide(index);
-        documentChanged = true;
+        markSlideChanged();
         selectSlide(index);
     }
 
     private void markSlideChanged() {
         documentChanged = true;
+        updateDocumentTitle();
         slideList.repaint();
     }
 
@@ -311,16 +411,20 @@ public final class EditorFrame extends JFrame {
     }
 
     private void closeEditor() {
-        if (textEditing.finishEditing() && confirmDiscardChanges()) {
+        if (textEditing.finishEditing() && confirmDocumentChange()) {
             dispose();
         }
     }
 
-    /** 文稿有改动时，请用户确认是否放弃这些更改。 */
-    private boolean confirmDiscardChanges() {
-        return !documentChanged || JOptionPane.showConfirmDialog(
-                this, "要放弃当前文稿中的更改吗？", "未保存的更改",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION;
+    /** 切换或关闭文稿前，可保存、放弃更改或取消当前操作。 */
+    private boolean confirmDocumentChange() {
+        if (!documentChanged) {
+            return true;
+        }
+        String[] options = {"保存", "不保存", "取消"};
+        int choice = JOptionPane.showOptionDialog(this, "要保存当前文稿的更改吗？", "未保存的更改",
+                JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[0]);
+        return choice == 1 || (choice == 0 && saveDocument(false));
     }
 
     /** 将显示名称、菜单快捷键和执行代码绑定到一个 Swing 操作。 */

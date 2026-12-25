@@ -27,7 +27,7 @@ public final class ShapeElement implements ResizableSlideElement {
     private final Color fill;
     private final Color outline;
 
-    private ShapeElement(Kind kind, double startX, double startY, double endX, double endY,
+    ShapeElement(Kind kind, double startX, double startY, double endX, double endY,
             Color fill, Color outline) {
         this.kind = kind;
         this.startX = startX;
@@ -37,6 +37,26 @@ public final class ShapeElement implements ResizableSlideElement {
         this.fill = kind == Kind.LINE ? null : fill;
         this.outline = outline;
         geometry = createGeometry();
+    }
+
+    Kind getKind() {
+        return kind;
+    }
+
+    Point2D getStart() {
+        return new Point2D.Double(startX, startY);
+    }
+
+    Point2D getEnd() {
+        return new Point2D.Double(endX, endY);
+    }
+
+    Color getFill() {
+        return fill;
+    }
+
+    Color getOutline() {
+        return outline;
     }
 
     /** 根据两个拖拽端点创建图形，范围为空时返回 null。 */

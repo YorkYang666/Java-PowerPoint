@@ -52,6 +52,13 @@ public final class TextBox implements ResizableSlideElement {
         return new TextBox(origin, width, text, font, color, LayoutMode.FIT_PAGE, 0);
     }
 
+    /** 从文稿恢复换行宽度和用户设定的最小高度。 */
+    static TextBox restore(Point2D origin, double width, String text, Font font, Color color,
+            boolean fixedWidth, double minimumHeight) {
+        LayoutMode mode = fixedWidth ? LayoutMode.FIXED_WIDTH : LayoutMode.CONTENT;
+        return new TextBox(origin, width, text, font, color, mode, minimumHeight);
+    }
+
     private TextBox(Point2D origin, double width, String text, Font font, Color color,
             LayoutMode mode, double minimumHeight) {
         this.text = Objects.requireNonNull(text);
@@ -129,6 +136,10 @@ public final class TextBox implements ResizableSlideElement {
 
     public boolean hasFixedWidth() {
         return fixedWidth;
+    }
+
+    double getMinimumHeight() {
+        return minimumHeight;
     }
 
     /** 修改文字或样式时保留用户手动设置的宽度。 */
