@@ -124,7 +124,7 @@ public final class ShapeElement implements ResizableSlideElement {
             Point2D requested = handle.centerOf(target);
             return moveEndpoint(handle, requested.getX() - current.getX(), requested.getY() - current.getY());
         }
-        Rectangle2D bounds = kind == Kind.CIRCLE ? circleBounds(target, handle) : target;
+        Rectangle2D bounds = kind == Kind.CIRCLE ? handle.preserveAspectRatio(getBounds(), target) : target;
         return new ShapeElement(kind, bounds.getMinX(), bounds.getMinY(),
                 bounds.getMaxX(), bounds.getMaxY(), fill, outline);
     }
@@ -148,30 +148,6 @@ public final class ShapeElement implements ResizableSlideElement {
         }
         return first ? new ShapeElement(kind, x, y, endX, endY, fill, outline)
                 : new ShapeElement(kind, startX, startY, x, y, fill, outline);
-    }
-
-    /** 侧边以对边中点为基准，角点以对角为基准，圆的两轴始终等长。 */
-    private Rectangle2D circleBounds(Rectangle2D target, ResizeHandle handle) {
-        Rectangle2D original = getBounds();
-        int horizontal = handle.horizontalDirection();
-        int vertical = handle.verticalDirection();
-        double anchorX = original.getCenterX() - horizontal * original.getWidth() / 2;
-        double anchorY = original.getCenterY() - vertical * original.getHeight() / 2;
-        double diameter = horizontal == 0 ? target.getHeight()
-                : vertical == 0 ? target.getWidth() : (target.getWidth() + target.getHeight()) / 2;
-        diameter = Math.min(diameter, Math.min(availableSize(anchorX, horizontal, Slide.WIDTH),
-                availableSize(anchorY, vertical, Slide.HEIGHT)));
-        double x = anchorX - (1 - horizontal) * diameter / 2;
-        double y = anchorY - (1 - vertical) * diameter / 2;
-        return new Rectangle2D.Double(x, y, diameter, diameter);
-    }
-
-    private double availableSize(double anchor, int direction, double pageSize) {
-        return switch (direction) {
-            case -1 -> anchor;
-            case 1 -> pageSize - anchor;
-            default -> 2 * Math.min(anchor, pageSize - anchor);
-        };
     }
 
     @Override

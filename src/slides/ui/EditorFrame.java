@@ -1,12 +1,17 @@
 package slides.ui;
 
+import slides.model.PictureElement;
 import slides.model.Presentation;
 import slides.model.Slide;
 
+import javax.imageio.ImageIO;
 import javax.swing.*;
 import javax.swing.border.Border;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.*;
 import java.awt.event.*;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
 
 /** 连接文稿、页列表和主画布，所有切页操作通过列表选择同步。 */
 @SuppressWarnings("serial")
@@ -31,6 +36,7 @@ public final class EditorFrame extends JFrame {
     private final Action addSlideAction;
     private final Action previousSlideAction;
     private final Action nextSlideAction;
+    private final Action insertPictureAction;
     private final Action exitAction;
 
     private SlideListModel slideListModel;
@@ -58,6 +64,7 @@ public final class EditorFrame extends JFrame {
         nextSlideAction = createAction("下一页",
                 KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT, InputEvent.ALT_DOWN_MASK),
                 () -> selectAdjacentSlide(1));
+        insertPictureAction = createAction("图片…", null, this::insertPicture);
         exitAction = createAction("退出", null, this::closeEditor);
 
         setTitle("Java 幻灯片");
@@ -103,6 +110,7 @@ public final class EditorFrame extends JFrame {
 
         JMenu insertMenu = new JMenu("插入");
         insertMenu.add(textEditing.getInsertAction());
+        insertMenu.add(insertPictureAction);
         insertMenu.addSeparator();
         shapeDrawing.addToMenu(insertMenu);
         menuBar.add(insertMenu);
@@ -121,6 +129,8 @@ public final class EditorFrame extends JFrame {
         toolBar.addSeparator(new Dimension(12, 1));
         toolBar.add(textEditing.getInsertAction());
         textEditing.addStyleControls(toolBar);
+        toolBar.addSeparator(new Dimension(12, 1));
+        toolBar.add(insertPictureAction);
 
         JToolBar shapes = createToolBar();
         shapeDrawing.addToToolBar(shapes);
@@ -219,6 +229,42 @@ public final class EditorFrame extends JFrame {
         slideList.repaint();
     }
 
+    /** 从本地读取图片，成功后才把它加入当前页。 */
+    private void insertPicture() {
+        Slide slide = canvas.getSlide();
+        if (slide == null || !textEditing.finishEditing()) {
+            return;
+        }
+
+        JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("插入图片");
+        chooser.setAcceptAllFileFilterUsed(false);
+        chooser.setFileFilter(new FileNameExtensionFilter("图片（PNG、JPEG、GIF、BMP）",
+                "png", "jpg", "jpeg", "gif", "bmp"));
+        if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+
+        BufferedImage image;
+        try {
+            image = ImageIO.read(chooser.getSelectedFile());
+            if (image == null) {
+                throw new IOException("无法识别图片格式");
+            }
+        } catch (IOException exception) {
+            JOptionPane.showMessageDialog(this, "无法读取所选图片。请选择有效的 PNG、JPEG、GIF 或 BMP 文件。",
+                    "插入图片失败", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+
+        shapeDrawing.cancel();
+        textEditing.cancelPlacement();
+        PictureElement picture = new PictureElement(image);
+        slide.addElement(picture);
+        canvas.setSelectedElement(picture);
+        markSlideChanged();
+    }
+
     private boolean prepareDrawing() {
         if (!textEditing.finishEditing()) {
             return false;
@@ -261,6 +307,7 @@ public final class EditorFrame extends JFrame {
                 : "第 " + (index + 1) + " 页 / 共 " + count + " 页");
         previousSlideAction.setEnabled(index > 0);
         nextSlideAction.setEnabled(index >= 0 && index < count - 1);
+        insertPictureAction.setEnabled(selected != null);
     }
 
     private void closeEditor() {

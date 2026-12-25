@@ -56,4 +56,38 @@ public enum ResizeHandle {
         }
         return new Rectangle2D.Double(left, top, right - left, bottom - top);
     }
+
+    /** 沿手柄方向等比缩放，侧边固定对边中点，角点固定对角。 */
+    Rectangle2D preserveAspectRatio(Rectangle2D original, Rectangle2D target) {
+        Point2D anchor = new Point2D.Double(
+                original.getCenterX() - horizontal * original.getWidth() / 2,
+                original.getCenterY() - vertical * original.getHeight() / 2);
+        double width = original.getWidth();
+        double height = original.getHeight();
+        double scale;
+        if (horizontal == 0) {
+            scale = target.getHeight() / height;
+        } else if (vertical == 0) {
+            scale = target.getWidth() / width;
+        } else {
+            // 将目标宽高投影到原宽高的方向，让两轴使用同一个比例。
+            scale = (target.getWidth() * width + target.getHeight() * height)
+                    / (width * width + height * height);
+        }
+        scale = Math.min(scale, Math.min(availableSize(anchor.getX(), horizontal, Slide.WIDTH) / width,
+                availableSize(anchor.getY(), vertical, Slide.HEIGHT) / height));
+        width *= scale;
+        height *= scale;
+        double x = anchor.getX() - (1 - horizontal) * width / 2;
+        double y = anchor.getY() - (1 - vertical) * height / 2;
+        return new Rectangle2D.Double(x, y, width, height);
+    }
+
+    private double availableSize(double anchor, int direction, double pageSize) {
+        return switch (direction) {
+            case -1 -> anchor;
+            case 1 -> pageSize - anchor;
+            default -> 2 * Math.min(anchor, pageSize - anchor);
+        };
+    }
 }
