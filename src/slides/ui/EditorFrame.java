@@ -38,6 +38,7 @@ public final class EditorFrame extends JFrame {
     private final Action openDocumentAction;
     private final Action saveDocumentAction;
     private final Action saveAsAction;
+    private final Action exportPngAction;
     private final Action undoAction;
     private final Action redoAction;
     private final Action addSlideAction;
@@ -73,6 +74,7 @@ public final class EditorFrame extends JFrame {
         saveAsAction = createAction("另存为…",
                 KeyStroke.getKeyStroke(KeyEvent.VK_S, shortcutMask | InputEvent.SHIFT_DOWN_MASK),
                 () -> saveDocument(true));
+        exportPngAction = createAction("导出当前页为 PNG…", null, this::exportCurrentSlide);
         undoAction = createAction("撤销",
                 KeyStroke.getKeyStroke(KeyEvent.VK_Z, shortcutMask), () -> navigateHistory(true));
         redoAction = createAction("重做",
@@ -128,6 +130,8 @@ public final class EditorFrame extends JFrame {
         fileMenu.addSeparator();
         fileMenu.add(saveDocumentAction);
         fileMenu.add(saveAsAction);
+        fileMenu.addSeparator();
+        fileMenu.add(exportPngAction);
         fileMenu.addSeparator();
         fileMenu.add(exitAction);
         menuBar.add(fileMenu);
@@ -320,6 +324,51 @@ public final class EditorFrame extends JFrame {
                 ? path.resolveSibling(name + extension) : path;
     }
 
+    /** 导出只读的页面图像，正在编辑的文字在确认导出后提交。 */
+    private void exportCurrentSlide() {
+        Slide slide = canvas.getSlide();
+        if (slide == null) {
+            return;
+        }
+        int pageNumber = slideList.getSelectedIndex() + 1;
+        Path path = choosePngPath(pageNumber);
+        if (path == null) {
+            return;
+        }
+        if (Files.isDirectory(path)) {
+            showDocumentError("无法导出 PNG", new IOException("请选择文件名作为导出目标。"));
+            return;
+        }
+        if (!confirmOverwrite(path) || !textEditing.finishEditing()) {
+            return;
+        }
+        try {
+            SlidePngFile.write(slide, path);
+            JOptionPane.showMessageDialog(this, "已导出第 " + pageNumber + " 页。\n" + path,
+                    "导出完成", JOptionPane.INFORMATION_MESSAGE);
+        } catch (IOException exception) {
+            showDocumentError("无法导出 PNG", exception);
+        }
+    }
+
+    private Path choosePngPath(int pageNumber) {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("导出当前页为 PNG");
+        chooser.setAcceptAllFileFilterUsed(false);
+        chooser.setFileFilter(new FileNameExtensionFilter("PNG 图片 (*.png)", "png"));
+        if (documentPath != null) {
+            chooser.setCurrentDirectory(documentPath.getParent().toFile());
+        }
+        String defaultName = "第" + pageNumber + "页.png";
+        chooser.setSelectedFile(chooser.getCurrentDirectory().toPath().resolve(defaultName).toFile());
+        if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return null;
+        }
+        Path path = chooser.getSelectedFile().toPath().toAbsolutePath();
+        String name = path.getFileName().toString();
+        return name.toLowerCase(Locale.ROOT).endsWith(".png") ? path : path.resolveSibling(name + ".png");
+    }
+
     private boolean confirmOverwrite(Path path) {
         return !Files.exists(path) || JOptionPane.showConfirmDialog(this,
                 "已存在同名文件「" + path.getFileName() + "」。要替换它吗？", "确认替换",
@@ -474,6 +523,7 @@ public final class EditorFrame extends JFrame {
                 : "第 " + (index + 1) + " 页 / 共 " + count + " 页");
         previousSlideAction.setEnabled(index > 0);
         nextSlideAction.setEnabled(index >= 0 && index < count - 1);
+        exportPngAction.setEnabled(selected != null);
         insertPictureAction.setEnabled(selected != null);
         startShowAction.setEnabled(selected != null);
         startShowFromCurrentAction.setEnabled(selected != null);

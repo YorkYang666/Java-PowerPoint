@@ -9,6 +9,8 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
+import java.util.ArrayList;
+import java.util.List;
 
 /** 在可用区域中等比显示页面，可用于编辑画布和页面缩略图。 */
 @SuppressWarnings("serial")
@@ -144,32 +146,7 @@ final class SlideCanvas extends JPanel {
         }
 
         Rectangle2D pageBounds = viewport.getComponentBounds();
-        Graphics2D pageGraphics = (Graphics2D) graphics.create();
-        try {
-            pageGraphics.setColor(Color.WHITE);
-            pageGraphics.fill(pageBounds);
-            // 先在组件坐标里裁剪，再转换到页面的逻辑坐标绘制元素。
-            pageGraphics.clip(pageBounds);
-            pageGraphics.transform(viewport.toComponentTransform());
-            pageGraphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
-                    RenderingHints.VALUE_ANTIALIAS_ON);
-            pageGraphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
-                    RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-            for (SlideElement element : slide.getElements()) {
-                // 正在编辑的文字由输入控件显示，避免将原内容重复绘制。
-                if (textEditor != null && element == textEditor.getOriginal()) {
-                    continue;
-                }
-                SlideElement visibleElement = element == selectedElement && elementPreview != null
-                        ? elementPreview : element;
-                paintElement(pageGraphics, visibleElement);
-            }
-            if (drawingPreview != null) {
-                paintElement(pageGraphics, drawingPreview);
-            }
-        } finally {
-            pageGraphics.dispose();
-        }
+        paintPage(graphics, viewport, visibleElements());
 
         // 边框在组件坐标下绘制，使其宽度不随页面缩放。
         Graphics2D borderGraphics = (Graphics2D) graphics.create();
@@ -186,7 +163,48 @@ final class SlideCanvas extends JPanel {
         }
     }
 
-    private void paintElement(Graphics2D pageGraphics, SlideElement element) {
+    /** 编辑预览只影响本次绘制，文稿里的元素顺序保持不变。 */
+    private List<SlideElement> visibleElements() {
+        List<SlideElement> elements = slide.getElements();
+        if (textEditor == null && elementPreview == null && drawingPreview == null) {
+            return elements;
+        }
+        List<SlideElement> visible = new ArrayList<>(elements.size() + 1);
+        for (SlideElement element : elements) {
+            // 正在编辑的文字由输入控件显示，避免将原内容重复绘制。
+            if (textEditor == null || element != textEditor.getOriginal()) {
+                visible.add(element == selectedElement && elementPreview != null ? elementPreview : element);
+            }
+        }
+        if (drawingPreview != null) {
+            visible.add(drawingPreview);
+        }
+        return visible;
+    }
+
+    /** 绘制白色页面和指定元素，供编辑画布、缩略图、放映和导出共用。 */
+    static void paintPage(Graphics graphics, SlideViewport viewport, List<SlideElement> elements) {
+        Graphics2D pageGraphics = (Graphics2D) graphics.create();
+        try {
+            Rectangle2D pageBounds = viewport.getComponentBounds();
+            pageGraphics.setColor(Color.WHITE);
+            pageGraphics.fill(pageBounds);
+            // 先在目标坐标里裁剪，再转换到页面的逻辑坐标绘制元素。
+            pageGraphics.clip(pageBounds);
+            pageGraphics.transform(viewport.toComponentTransform());
+            pageGraphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                    RenderingHints.VALUE_ANTIALIAS_ON);
+            pageGraphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
+                    RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            for (SlideElement element : elements) {
+                paintElement(pageGraphics, element);
+            }
+        } finally {
+            pageGraphics.dispose();
+        }
+    }
+
+    private static void paintElement(Graphics2D pageGraphics, SlideElement element) {
         // 每个元素使用独立的绘图上下文，避免颜色和变换影响后续元素。
         Graphics2D elementGraphics = (Graphics2D) pageGraphics.create();
         try {
