@@ -30,8 +30,21 @@ public final class DocumentHistory {
         savedPosition = position;
     }
 
-    public void insertBlankSlide(int index) {
-        record(new PageInsertion(index, new Slide()));
+    public Result insertBlankSlide(int index) {
+        return record(new PagePresenceChange(index, new Slide(), true));
+    }
+
+    public Result duplicateSlide(int index) {
+        return record(new PagePresenceChange(index + 1, presentation.getSlide(index).copy(), true));
+    }
+
+    public Result deleteSlide(int index) {
+        return presentation.getSlideCount() <= 1 ? null
+                : record(new PagePresenceChange(index, presentation.getSlide(index), false));
+    }
+
+    public Result moveSlide(int from, int to) {
+        return from == to ? null : record(new PageMove(from, to, presentation.getSlide(from)));
     }
 
     /** 只有新对象表示插入，只有旧对象表示删除，两者都有表示替换。 */
@@ -56,8 +69,8 @@ public final class DocumentHistory {
         throw new IllegalArgumentException("对象不在当前页。");
     }
 
-    private void record(Edit edit) {
-        edit.apply(presentation, true);
+    private Result record(Edit edit) {
+        Result result = edit.apply(presentation, true);
         if (savedPosition > position) {
             // 撤销后进行了新修改，原重做分支上的保存点也随之失效。
             savedPosition = -1;
@@ -65,6 +78,7 @@ public final class DocumentHistory {
         edits.subList(position, edits.size()).clear();
         edits.add(edit);
         position++;
+        return result;
     }
 
     public Result undo() {
@@ -85,8 +99,11 @@ public final class DocumentHistory {
         return result;
     }
 
-    /** 用受影响的页面、页数变化和对象定位编辑界面。 */
-    public record Result(int pageIndex, int pageCountChange, SlideElement selectedElement) {
+    /**
+     * 记录页面变化和操作后的选中目标。起点为 -1 表示插入，终点为 -1 表示移除。
+     * 两个索引相同时只修改了页内对象。
+     */
+    public record Result(int fromPage, int toPage, int selectedPage, SlideElement selectedElement) {
     }
 
     private interface Edit {
@@ -98,19 +115,34 @@ public final class DocumentHistory {
         public Result apply(Presentation presentation, boolean forward) {
             SlideElement replacement = forward ? next : previous;
             slide.applyElementChange(index, forward ? previous : next, replacement);
-            return new Result(presentation.indexOf(slide), 0, replacement);
+            int page = presentation.indexOf(slide);
+            return new Result(page, page, page, replacement);
         }
     }
 
-    private record PageInsertion(int index, Slide slide) implements Edit {
+    /** 插入、复制和删除都可以通过在原位置加回或移除同一页来撤销。 */
+    private record PagePresenceChange(int index, Slide slide, boolean insertOnEdit) implements Edit {
         @Override
         public Result apply(Presentation presentation, boolean forward) {
-            if (forward) {
+            if (forward == insertOnEdit) {
                 presentation.insertSlide(index, slide);
-            } else {
-                presentation.removeSlide(index, slide);
+                return new Result(-1, index, index, null);
             }
-            return new Result(index, forward ? 1 : -1, null);
+            presentation.removeSlide(index, slide);
+            // 撤销插入或复制时回到上一页，主动删除则优先选中下一页。
+            int adjacent = insertOnEdit ? index - 1 : index;
+            int selected = Math.max(0, Math.min(adjacent, presentation.getSlideCount() - 1));
+            return new Result(index, -1, selected, null);
+        }
+    }
+
+    private record PageMove(int from, int to, Slide slide) implements Edit {
+        @Override
+        public Result apply(Presentation presentation, boolean forward) {
+            int source = forward ? from : to;
+            int target = forward ? to : from;
+            presentation.moveSlide(source, target, slide);
+            return new Result(source, target, target, null);
         }
     }
 }

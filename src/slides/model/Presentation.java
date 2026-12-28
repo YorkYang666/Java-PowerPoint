@@ -2,6 +2,7 @@ package slides.model;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /** 一份文稿按页序保存内容，创建时至少有一张空白页。 */
 public final class Presentation {
@@ -35,7 +36,8 @@ public final class Presentation {
         insertSlide(index, new Slide());
     }
 
-    int indexOf(Slide slide) {
+    /** 返回页面当前的索引，页面不属于本文稿时返回 -1。 */
+    public int indexOf(Slide slide) {
         return slides.indexOf(slide);
     }
 
@@ -48,5 +50,14 @@ public final class Presentation {
             throw new IllegalStateException("无法移除历史记录对应的页面。");
         }
         slides.remove(index);
+    }
+
+    /** 将页面移动到最终索引，页数保持不变。 */
+    void moveSlide(int from, int to, Slide expected) {
+        Objects.checkIndex(to, slides.size());
+        if (slides.get(from) != expected) {
+            throw new IllegalStateException("无法移动历史记录对应的页面。");
+        }
+        slides.add(to, slides.remove(from));
     }
 }

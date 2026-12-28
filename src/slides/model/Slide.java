@@ -23,6 +23,13 @@ public final class Slide {
         return elementsView;
     }
 
+    /** 复制本页的图层列表。页面编辑通过替换元素完成，副本可以独立修改。 */
+    Slide copy() {
+        Slide copy = new Slide();
+        copy.elements.addAll(elements);
+        return copy;
+    }
+
     /**
      * 将新元素加入最上层，使它在已有元素之后绘制。
      *

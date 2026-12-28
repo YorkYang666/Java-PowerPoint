@@ -42,6 +42,8 @@ public final class EditorFrame extends JFrame {
     private final Action undoAction;
     private final Action redoAction;
     private final Action addSlideAction;
+    private final Action duplicateSlideAction;
+    private final Action deleteSlideAction;
     private final Action previousSlideAction;
     private final Action nextSlideAction;
     private final Action insertPictureAction;
@@ -61,7 +63,8 @@ public final class EditorFrame extends JFrame {
         objectInteraction = new ObjectInteraction(canvas, textEditing, shapeDrawing, this::commitElementChange);
         canvas.addMouseListener(objectInteraction);
         canvas.addMouseMotionListener(objectInteraction);
-        getRootPane().registerKeyboardAction(event -> objectInteraction.deleteSelected(),
+        canvas.setFocusable(true);
+        getRootPane().registerKeyboardAction(event -> deleteFocusedSelection(),
                 KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
         // 使用操作系统的菜单快捷键修饰键，例如 Windows 的 Ctrl。
         int shortcutMask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
@@ -82,6 +85,8 @@ public final class EditorFrame extends JFrame {
         canvas.addPropertyChangeListener(SlideCanvas.TEXT_EDITOR_PROPERTY, event -> updateHistoryActions());
         addSlideAction = createAction("添加空白页",
                 KeyStroke.getKeyStroke(KeyEvent.VK_M, shortcutMask), this::addSlide);
+        duplicateSlideAction = createAction("复制此页", null, this::duplicateSlide);
+        deleteSlideAction = createAction("删除此页", null, this::deleteSlide);
         previousSlideAction = createAction("上一页",
                 KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, InputEvent.ALT_DOWN_MASK),
                 () -> selectAdjacentSlide(-1));
@@ -143,6 +148,8 @@ public final class EditorFrame extends JFrame {
 
         JMenu slideMenu = new JMenu("幻灯片");
         slideMenu.add(addSlideAction);
+        slideMenu.add(duplicateSlideAction);
+        slideMenu.add(deleteSlideAction);
         slideMenu.addSeparator();
         slideMenu.add(previousSlideAction);
         slideMenu.add(nextSlideAction);
@@ -202,6 +209,10 @@ public final class EditorFrame extends JFrame {
         slideList.setFixedCellHeight(106);
         slideList.setBackground(SIDEBAR);
         slideList.setBorder(BorderFactory.createEmptyBorder(2, 8, 8, 8));
+        slideList.setTransferHandler(new SlideReorderHandler(slideList, this::moveSlide));
+        slideList.setDropMode(DropMode.INSERT);
+        slideList.setDragEnabled(true);
+        installThumbnailActions();
         slideList.addListSelectionListener(event -> {
             // 等列表选中状态稳定后，再刷新画布和翻页控件。
             if (!event.getValueIsAdjusting()) {
@@ -227,6 +238,43 @@ public final class EditorFrame extends JFrame {
         sidebar.add(heading, BorderLayout.NORTH);
         sidebar.add(scrollPane, BorderLayout.CENTER);
         return sidebar;
+    }
+
+    private void installThumbnailActions() {
+        JPopupMenu menu = new JPopupMenu();
+        menu.add(duplicateSlideAction);
+        menu.add(deleteSlideAction);
+        slideList.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent event) {
+                showPageMenu(event);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent event) {
+                showPageMenu(event);
+            }
+
+            private void showPageMenu(MouseEvent event) {
+                if (!event.isPopupTrigger()) {
+                    return;
+                }
+                int index = slideList.locationToIndex(event.getPoint());
+                // 列表的空白位置也会返回最近的一项，需要同时检查缩略图范围。
+                if (index < 0 || !slideList.getCellBounds(index, index).contains(event.getPoint())) {
+                    return;
+                }
+                selectSlide(index);
+                if (slideList.getSelectedIndex() == index) {
+                    slideList.requestFocusInWindow();
+                    menu.show(slideList, event.getX(), event.getY());
+                }
+            }
+        });
+        int shortcutMask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+        slideList.getInputMap(JComponent.WHEN_FOCUSED)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_D, shortcutMask), "duplicateSlide");
+        slideList.getActionMap().put("duplicateSlide", duplicateSlideAction);
     }
 
     /** 左侧显示当前页和总页数，右侧显示文稿页面比例。 */
@@ -390,10 +438,43 @@ public final class EditorFrame extends JFrame {
             return;
         }
         int index = slideList.getSelectedIndex() + 1;
-        history.insertBlankSlide(index);
-        slideListModel.pageAdded(index);
-        selectSlide(index);
-        updateAfterEdit();
+        applyEditResult(history.insertBlankSlide(index));
+    }
+
+    private void duplicateSlide() {
+        int index = slideList.getSelectedIndex();
+        if (index >= 0 && textEditing.finishEditing()) {
+            applyEditResult(history.duplicateSlide(index));
+        }
+    }
+
+    private void deleteSlide() {
+        int index = slideList.getSelectedIndex();
+        if (index >= 0 && slideListModel.getSize() > 1 && textEditing.finishEditing()) {
+            applyEditResult(history.deleteSlide(index));
+        }
+    }
+
+    private void deleteFocusedSelection() {
+        if (slideList.isFocusOwner()) {
+            deleteSlide();
+        } else {
+            objectInteraction.deleteSelected();
+        }
+    }
+
+    /** 把拖放的插槽索引换算为移走原页后的最终页码。 */
+    private boolean moveSlide(Slide slide, int slot) {
+        int from = slideListModel.presentation.indexOf(slide);
+        if (from < 0 || slot < 0 || slot > slideListModel.getSize()) {
+            return false;
+        }
+        int to = slot > from ? slot - 1 : slot;
+        if (from == to || !textEditing.finishEditing()) {
+            return false;
+        }
+        applyEditResult(history.moveSlide(from, to));
+        return true;
     }
 
     private void commitElementChange(MovableSlideElement previous, MovableSlideElement next) {
@@ -428,14 +509,19 @@ public final class EditorFrame extends JFrame {
         textEditing.cancelPlacement();
         shapeDrawing.cancel();
         objectInteraction.cancelDrag();
-        int page = result.pageIndex();
-        if (result.pageCountChange() > 0) {
-            slideListModel.pageAdded(page);
-        } else if (result.pageCountChange() < 0) {
-            slideListModel.pageRemoved(page);
-            page = Math.max(0, page - 1);
+        applyEditResult(result);
+    }
+
+    /** 等列表索引和选中项都更新后，再把主画布切到最终页面。 */
+    private void applyEditResult(DocumentHistory.Result result) {
+        ListSelectionModel selection = slideList.getSelectionModel();
+        selection.setValueIsAdjusting(true);
+        try {
+            slideListModel.pagesChanged(result.fromPage(), result.toPage());
+            selectSlide(result.selectedPage());
+        } finally {
+            selection.setValueIsAdjusting(false);
         }
-        selectSlide(page);
         updateSelection();
         canvas.setSelectedElement(result.selectedElement() instanceof MovableSlideElement element ? element : null);
         canvas.repaint();
@@ -523,6 +609,8 @@ public final class EditorFrame extends JFrame {
                 : "第 " + (index + 1) + " 页 / 共 " + count + " 页");
         previousSlideAction.setEnabled(index > 0);
         nextSlideAction.setEnabled(index >= 0 && index < count - 1);
+        duplicateSlideAction.setEnabled(selected != null);
+        deleteSlideAction.setEnabled(selected != null && count > 1);
         exportPngAction.setEnabled(selected != null);
         insertPictureAction.setEnabled(selected != null);
         startShowAction.setEnabled(selected != null);
@@ -576,12 +664,15 @@ public final class EditorFrame extends JFrame {
             return presentation.getSlide(index);
         }
 
-        private void pageAdded(int index) {
-            fireIntervalAdded(this, index, index);
-        }
-
-        private void pageRemoved(int index) {
-            fireIntervalRemoved(this, index, index);
+        private void pagesChanged(int from, int to) {
+            if (from < 0) {
+                fireIntervalAdded(this, to, to);
+            } else if (to < 0) {
+                fireIntervalRemoved(this, from, from);
+            } else if (from != to) {
+                // 拖动后，中间各页的缩略图与页码也会跟着移动。
+                fireContentsChanged(this, Math.min(from, to), Math.max(from, to));
+            }
         }
 
     }

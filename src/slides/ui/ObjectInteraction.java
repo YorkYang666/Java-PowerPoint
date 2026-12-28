@@ -55,6 +55,8 @@ final class ObjectInteraction extends MouseAdapter {
         if (!SwingUtilities.isLeftMouseButton(event)) {
             return;
         }
+        // 从缩略图回到画布后，Delete 对应画布上选中的对象。
+        canvas.requestFocusInWindow();
         drag = null;
         dragStarted = false;
         drawingGesture = shapeDrawing.isActive();
