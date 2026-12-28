@@ -18,6 +18,7 @@ final class SlideCanvas extends JPanel {
     private static final int HANDLE_SIZE = 7;
     private static final int HANDLE_HIT_RADIUS = 6;
 
+    private final boolean showPageBorder;
     private Slide slide;
     private InlineTextEditor textEditor;
     private MovableSlideElement selectedElement;
@@ -25,6 +26,11 @@ final class SlideCanvas extends JPanel {
     private SlideElement drawingPreview;
 
     SlideCanvas() {
+        this(true);
+    }
+
+    SlideCanvas(boolean showPageBorder) {
+        this.showPageBorder = showPageBorder;
         // 编辑控件由页面视口定位，缩略图只使用绘制部分。
         setLayout(null);
     }
@@ -163,8 +169,10 @@ final class SlideCanvas extends JPanel {
         // 边框在组件坐标下绘制，使其宽度不随页面缩放。
         Graphics2D borderGraphics = (Graphics2D) graphics.create();
         try {
-            borderGraphics.setColor(PAGE_BORDER);
-            borderGraphics.draw(pageBounds);
+            if (showPageBorder) {
+                borderGraphics.setColor(PAGE_BORDER);
+                borderGraphics.draw(pageBounds);
+            }
             if (selectedElement != null && textEditor == null) {
                 paintSelection(borderGraphics, viewport);
             }

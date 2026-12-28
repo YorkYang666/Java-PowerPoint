@@ -44,6 +44,8 @@ public final class EditorFrame extends JFrame {
     private final Action previousSlideAction;
     private final Action nextSlideAction;
     private final Action insertPictureAction;
+    private final Action startShowAction;
+    private final Action startShowFromCurrentAction;
     private final Action exitAction;
 
     private SlideListModel slideListModel;
@@ -80,6 +82,11 @@ public final class EditorFrame extends JFrame {
                 KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT, InputEvent.ALT_DOWN_MASK),
                 () -> selectAdjacentSlide(1));
         insertPictureAction = createAction("图片…", null, this::insertPicture);
+        startShowAction = createAction("从头放映",
+                KeyStroke.getKeyStroke(KeyEvent.VK_F5, 0), () -> startShow(0));
+        startShowFromCurrentAction = createAction("从当前页放映",
+                KeyStroke.getKeyStroke(KeyEvent.VK_F5, InputEvent.SHIFT_DOWN_MASK),
+                () -> startShow(slideList.getSelectedIndex()));
         exitAction = createAction("退出", null, this::closeEditor);
 
         setTitle("Java 幻灯片");
@@ -107,7 +114,7 @@ public final class EditorFrame extends JFrame {
         newDocument();
     }
 
-    /** 将文稿、页面和插入操作放入对应菜单。 */
+    /** 将文稿、页面、插入和放映操作放入对应菜单。 */
     private JMenuBar createMenuBar() {
         JMenuBar menuBar = new JMenuBar();
         JMenu fileMenu = new JMenu("文件");
@@ -133,6 +140,11 @@ public final class EditorFrame extends JFrame {
         insertMenu.addSeparator();
         shapeDrawing.addToMenu(insertMenu);
         menuBar.add(insertMenu);
+
+        JMenu showMenu = new JMenu("放映");
+        showMenu.add(startShowAction);
+        showMenu.add(startShowFromCurrentAction);
+        menuBar.add(showMenu);
         return menuBar;
     }
 
@@ -329,6 +341,13 @@ public final class EditorFrame extends JFrame {
         slideList.repaint();
     }
 
+    private void startShow(int startPage) {
+        if (!isEnabled() || startPage < 0 || !textEditing.finishEditing()) {
+            return;
+        }
+        new SlideShowWindow(this, slideListModel.presentation, startPage).showFullScreen();
+    }
+
     /** 从本地读取图片，成功后才把它加入当前页。 */
     private void insertPicture() {
         Slide slide = canvas.getSlide();
@@ -408,6 +427,8 @@ public final class EditorFrame extends JFrame {
         previousSlideAction.setEnabled(index > 0);
         nextSlideAction.setEnabled(index >= 0 && index < count - 1);
         insertPictureAction.setEnabled(selected != null);
+        startShowAction.setEnabled(selected != null);
+        startShowFromCurrentAction.setEnabled(selected != null);
     }
 
     private void closeEditor() {
