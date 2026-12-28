@@ -10,6 +10,7 @@ import java.awt.event.MouseEvent;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.util.List;
+import java.util.function.BiConsumer;
 
 /** 处理主画布上的对象选取、移动、缩放和删除。 */
 final class ObjectInteraction extends MouseAdapter {
@@ -19,16 +20,17 @@ final class ObjectInteraction extends MouseAdapter {
     private final SlideCanvas canvas;
     private final TextEditing textEditing;
     private final ShapeDrawing shapeDrawing;
-    private final Runnable onCommit;
+    private final BiConsumer<MovableSlideElement, MovableSlideElement> commitChange;
     private Drag drag;
     private boolean dragStarted;
     private boolean drawingGesture;
 
-    ObjectInteraction(SlideCanvas canvas, TextEditing textEditing, ShapeDrawing shapeDrawing, Runnable onCommit) {
+    ObjectInteraction(SlideCanvas canvas, TextEditing textEditing, ShapeDrawing shapeDrawing,
+            BiConsumer<MovableSlideElement, MovableSlideElement> commitChange) {
         this.canvas = canvas;
         this.textEditing = textEditing;
         this.shapeDrawing = shapeDrawing;
-        this.onCommit = onCommit;
+        this.commitChange = commitChange;
     }
 
     /** 删除当前选中的对象，文字输入时由编辑控件处理 Delete。 */
@@ -37,11 +39,15 @@ final class ObjectInteraction extends MouseAdapter {
         if (selected == null || canvas.getTextEditor() != null || textEditing.isPlacing()) {
             return;
         }
-        canvas.getSlide().removeElement(selected);
         drag = null;
-        canvas.setSelectedElement(null);
+        commitChange.accept(selected, null);
         canvas.setCursor(Cursor.getDefaultCursor());
-        onCommit.run();
+    }
+
+    void cancelDrag() {
+        drag = null;
+        canvas.setElementPreview(null);
+        canvas.setCursor(Cursor.getDefaultCursor());
     }
 
     @Override
@@ -133,10 +139,10 @@ final class ObjectInteraction extends MouseAdapter {
                 }
             }
             if (adjusted != drag.original()) {
-                canvas.getSlide().replaceElement(drag.original(), adjusted);
-                onCommit.run();
+                commitChange.accept(drag.original(), adjusted);
+            } else {
+                canvas.setSelectedElement(adjusted);
             }
-            canvas.setSelectedElement(adjusted);
         }
         drag = null;
         mouseMoved(event);

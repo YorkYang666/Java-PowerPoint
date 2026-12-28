@@ -45,4 +45,20 @@ public final class Slide {
     public void removeElement(SlideElement element) {
         elements.remove(element);
     }
+
+    /** 按记录中的层级应用对象变化，撤销删除时原样恢复绘制顺序。 */
+    void applyElementChange(int index, SlideElement previous, SlideElement next) {
+        if (previous == null) {
+            elements.add(index, Objects.requireNonNull(next));
+            return;
+        }
+        if (elements.get(index) != previous) {
+            throw new IllegalStateException("历史记录对应的对象位置已改变。");
+        }
+        if (next == null) {
+            elements.remove(index);
+        } else {
+            elements.set(index, next);
+        }
+    }
 }

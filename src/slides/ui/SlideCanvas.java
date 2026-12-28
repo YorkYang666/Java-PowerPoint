@@ -14,6 +14,7 @@ import java.awt.geom.Rectangle2D;
 @SuppressWarnings("serial")
 final class SlideCanvas extends JPanel {
     static final String SELECTED_ELEMENT_PROPERTY = "selectedElement";
+    static final String TEXT_EDITOR_PROPERTY = "textEditor";
     private static final Color PAGE_BORDER = new Color(0xCFD7E1);
     private static final Color SELECTION_BORDER = new Color(0x2875BD);
     private static final int HANDLE_SIZE = 7;
@@ -99,6 +100,7 @@ final class SlideCanvas extends JPanel {
     }
 
     void setTextEditor(InlineTextEditor editor) {
+        InlineTextEditor previous = textEditor;
         if (textEditor != null) {
             remove(textEditor);
         }
@@ -106,6 +108,7 @@ final class SlideCanvas extends JPanel {
         if (textEditor != null) {
             add(textEditor);
         }
+        firePropertyChange(TEXT_EDITOR_PROPERTY, previous, editor);
         doLayout();
         revalidate();
         repaint();

@@ -1,9 +1,6 @@
 package slides.ui;
 
-import slides.model.PictureElement;
-import slides.model.Presentation;
-import slides.model.PresentationFile;
-import slides.model.Slide;
+import slides.model.*;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
@@ -34,12 +31,15 @@ public final class EditorFrame extends JFrame {
     private final JLabel toolStatus = new JLabel("", SwingConstants.CENTER);
     private final TextEditing textEditing;
     private final ShapeDrawing shapeDrawing;
+    private final ObjectInteraction objectInteraction;
 
     // 同一个操作可由菜单、工具栏按钮或菜单快捷键触发。
     private final Action newDocumentAction;
     private final Action openDocumentAction;
     private final Action saveDocumentAction;
     private final Action saveAsAction;
+    private final Action undoAction;
+    private final Action redoAction;
     private final Action addSlideAction;
     private final Action previousSlideAction;
     private final Action nextSlideAction;
@@ -49,15 +49,15 @@ public final class EditorFrame extends JFrame {
     private final Action exitAction;
 
     private SlideListModel slideListModel;
+    private DocumentHistory history;
     private Path documentPath;
-    private boolean documentChanged;
 
     /** 创建编辑器界面，并打开一份含有一张空白页的文稿。 */
     public EditorFrame() {
-        shapeDrawing = new ShapeDrawing(canvas, toolStatus, this::prepareDrawing, this::markSlideChanged);
-        textEditing = new TextEditing(canvas, getRootPane(), toolStatus, this::markSlideChanged, shapeDrawing::cancel);
-        ObjectInteraction objectInteraction = new ObjectInteraction(canvas, textEditing, shapeDrawing,
-                this::markSlideChanged);
+        shapeDrawing = new ShapeDrawing(canvas, toolStatus, this::prepareDrawing, this::commitElementChange);
+        textEditing = new TextEditing(canvas, getRootPane(), toolStatus,
+                this::commitElementChange, shapeDrawing::cancel);
+        objectInteraction = new ObjectInteraction(canvas, textEditing, shapeDrawing, this::commitElementChange);
         canvas.addMouseListener(objectInteraction);
         canvas.addMouseMotionListener(objectInteraction);
         getRootPane().registerKeyboardAction(event -> objectInteraction.deleteSelected(),
@@ -73,6 +73,11 @@ public final class EditorFrame extends JFrame {
         saveAsAction = createAction("另存为…",
                 KeyStroke.getKeyStroke(KeyEvent.VK_S, shortcutMask | InputEvent.SHIFT_DOWN_MASK),
                 () -> saveDocument(true));
+        undoAction = createAction("撤销",
+                KeyStroke.getKeyStroke(KeyEvent.VK_Z, shortcutMask), () -> navigateHistory(true));
+        redoAction = createAction("重做",
+                KeyStroke.getKeyStroke(KeyEvent.VK_Y, shortcutMask), () -> navigateHistory(false));
+        canvas.addPropertyChangeListener(SlideCanvas.TEXT_EDITOR_PROPERTY, event -> updateHistoryActions());
         addSlideAction = createAction("添加空白页",
                 KeyStroke.getKeyStroke(KeyEvent.VK_M, shortcutMask), this::addSlide);
         previousSlideAction = createAction("上一页",
@@ -114,7 +119,7 @@ public final class EditorFrame extends JFrame {
         newDocument();
     }
 
-    /** 将文稿、页面、插入和放映操作放入对应菜单。 */
+    /** 将文稿、编辑、页面、插入和放映操作放入对应菜单。 */
     private JMenuBar createMenuBar() {
         JMenuBar menuBar = new JMenuBar();
         JMenu fileMenu = new JMenu("文件");
@@ -126,6 +131,11 @@ public final class EditorFrame extends JFrame {
         fileMenu.addSeparator();
         fileMenu.add(exitAction);
         menuBar.add(fileMenu);
+
+        JMenu editMenu = new JMenu("编辑");
+        editMenu.add(undoAction);
+        editMenu.add(redoAction);
+        menuBar.add(editMenu);
 
         JMenu slideMenu = new JMenu("幻灯片");
         slideMenu.add(addSlideAction);
@@ -257,11 +267,12 @@ public final class EditorFrame extends JFrame {
 
     private void replaceDocument(Presentation presentation, Path path) {
         documentPath = path;
-        documentChanged = false;
+        history = new DocumentHistory(presentation);
         slideListModel = new SlideListModel(presentation);
         slideList.setModel(slideListModel);
         selectSlide(0);
         updateDocumentTitle();
+        updateHistoryActions();
     }
 
     private boolean saveDocument(boolean saveAs) {
@@ -278,7 +289,7 @@ public final class EditorFrame extends JFrame {
         try {
             PresentationFile.save(slideListModel.presentation, path);
             documentPath = path;
-            documentChanged = false;
+            history.markSaved();
             updateDocumentTitle();
             return true;
         } catch (IOException exception) {
@@ -321,7 +332,7 @@ public final class EditorFrame extends JFrame {
 
     private void updateDocumentTitle() {
         String name = documentPath == null ? "未命名文稿" : documentPath.getFileName().toString();
-        setTitle(name + (documentChanged ? " *" : "") + " - Java 幻灯片");
+        setTitle(name + (history.isModified() ? " *" : "") + " - Java 幻灯片");
     }
 
     /** 在当前页之后插入一张空白页，并将其选中。 */
@@ -330,15 +341,56 @@ public final class EditorFrame extends JFrame {
             return;
         }
         int index = slideList.getSelectedIndex() + 1;
-        slideListModel.insertBlankSlide(index);
-        markSlideChanged();
+        history.insertBlankSlide(index);
+        slideListModel.pageAdded(index);
         selectSlide(index);
+        updateAfterEdit();
     }
 
-    private void markSlideChanged() {
-        documentChanged = true;
+    private void commitElementChange(MovableSlideElement previous, MovableSlideElement next) {
+        history.changeElement(canvas.getSlide(), previous, next);
+        canvas.setSelectedElement(next);
+        updateAfterEdit();
+    }
+
+    private void updateAfterEdit() {
         updateDocumentTitle();
+        updateHistoryActions();
         slideList.repaint();
+    }
+
+    private void updateHistoryActions() {
+        if (history != null) {
+            boolean editingText = canvas.getTextEditor() != null;
+            undoAction.setEnabled(history.canUndo() || editingText);
+            redoAction.setEnabled(history.canRedo() && !editingText);
+        }
+    }
+
+    private void navigateHistory(boolean undo) {
+        if (!textEditing.finishEditing()) {
+            return;
+        }
+        DocumentHistory.Result result = undo ? history.undo() : history.redo();
+        if (result == null) {
+            return;
+        }
+
+        textEditing.cancelPlacement();
+        shapeDrawing.cancel();
+        objectInteraction.cancelDrag();
+        int page = result.pageIndex();
+        if (result.pageCountChange() > 0) {
+            slideListModel.pageAdded(page);
+        } else if (result.pageCountChange() < 0) {
+            slideListModel.pageRemoved(page);
+            page = Math.max(0, page - 1);
+        }
+        selectSlide(page);
+        updateSelection();
+        canvas.setSelectedElement(result.selectedElement() instanceof MovableSlideElement element ? element : null);
+        canvas.repaint();
+        updateAfterEdit();
     }
 
     private void startShow(int startPage) {
@@ -350,8 +402,7 @@ public final class EditorFrame extends JFrame {
 
     /** 从本地读取图片，成功后才把它加入当前页。 */
     private void insertPicture() {
-        Slide slide = canvas.getSlide();
-        if (slide == null || !textEditing.finishEditing()) {
+        if (canvas.getSlide() == null || !textEditing.finishEditing()) {
             return;
         }
 
@@ -378,10 +429,7 @@ public final class EditorFrame extends JFrame {
 
         shapeDrawing.cancel();
         textEditing.cancelPlacement();
-        PictureElement picture = new PictureElement(image);
-        slide.addElement(picture);
-        canvas.setSelectedElement(picture);
-        markSlideChanged();
+        commitElementChange(null, new PictureElement(image));
     }
 
     private boolean prepareDrawing() {
@@ -439,7 +487,7 @@ public final class EditorFrame extends JFrame {
 
     /** 切换或关闭文稿前，可保存、放弃更改或取消当前操作。 */
     private boolean confirmDocumentChange() {
-        if (!documentChanged) {
+        if (history == null || !history.isModified()) {
             return true;
         }
         String[] options = {"保存", "不保存", "取消"};
@@ -478,10 +526,12 @@ public final class EditorFrame extends JFrame {
             return presentation.getSlide(index);
         }
 
-        private void insertBlankSlide(int index) {
-            presentation.insertBlankSlide(index);
-            // 文稿更新后，通知 Swing 列表在对应位置增加一项。
+        private void pageAdded(int index) {
             fireIntervalAdded(this, index, index);
+        }
+
+        private void pageRemoved(int index) {
+            fireIntervalRemoved(this, index, index);
         }
 
     }

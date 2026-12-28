@@ -32,6 +32,21 @@ public final class Presentation {
      * @param index 插入位置，等于当前页数时追加到文稿末尾
      */
     public void insertBlankSlide(int index) {
-        slides.add(index, new Slide());
+        insertSlide(index, new Slide());
+    }
+
+    int indexOf(Slide slide) {
+        return slides.indexOf(slide);
+    }
+
+    void insertSlide(int index, Slide slide) {
+        slides.add(index, slide);
+    }
+
+    void removeSlide(int index, Slide expected) {
+        if (slides.size() <= 1 || slides.get(index) != expected) {
+            throw new IllegalStateException("无法移除历史记录对应的页面。");
+        }
+        slides.remove(index);
     }
 }

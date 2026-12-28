@@ -1,5 +1,6 @@
 package slides.ui;
 
+import slides.model.MovableSlideElement;
 import slides.model.ShapeElement;
 import slides.model.ShapeElement.LineStyle;
 import slides.model.Slide;
@@ -10,6 +11,7 @@ import java.awt.event.ActionEvent;
 import java.awt.geom.Point2D;
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 
 /** 管理图形绘制工具，并用同一工具栏编辑已选中图形的样式。 */
@@ -17,7 +19,7 @@ final class ShapeDrawing {
     private final SlideCanvas canvas;
     private final JLabel status;
     private final BooleanSupplier prepareDrawing;
-    private final Runnable onCommit;
+    private final BiConsumer<MovableSlideElement, MovableSlideElement> commitChange;
     private final Map<ShapeElement.Kind, Action> tools = new EnumMap<>(ShapeElement.Kind.class);
     private final JButton fillButton = new JButton("填充色…");
     private final JButton outlineButton = new JButton("边框色…");
@@ -32,11 +34,12 @@ final class ShapeDrawing {
     private ShapeElement.Kind activeKind;
     private Point2D start;
 
-    ShapeDrawing(SlideCanvas canvas, JLabel status, BooleanSupplier prepareDrawing, Runnable onCommit) {
+    ShapeDrawing(SlideCanvas canvas, JLabel status, BooleanSupplier prepareDrawing,
+            BiConsumer<MovableSlideElement, MovableSlideElement> commitChange) {
         this.canvas = canvas;
         this.status = status;
         this.prepareDrawing = prepareDrawing;
-        this.onCommit = onCommit;
+        this.commitChange = commitChange;
         addTool(ShapeElement.Kind.RECTANGLE, "矩形");
         addTool(ShapeElement.Kind.ELLIPSE, "椭圆");
         addTool(ShapeElement.Kind.CIRCLE, "圆");
@@ -138,10 +141,8 @@ final class ShapeDrawing {
             canvas.setDrawingPreview(null);
             return;
         }
-        canvas.getSlide().addElement(shape);
         cancel();
-        canvas.setSelectedElement(shape);
-        onCommit.run();
+        commitChange.accept(null, shape);
     }
 
     private ShapeElement shapeAt(Point componentPoint) {
@@ -192,9 +193,7 @@ final class ShapeDrawing {
         if (selected != null) {
             ShapeElement replacement = selected.withStyle(fill, outline, style);
             if (replacement != selected) {
-                canvas.getSlide().replaceElement(selected, replacement);
-                canvas.setSelectedElement(replacement);
-                onCommit.run();
+                commitChange.accept(selected, replacement);
             }
         }
     }

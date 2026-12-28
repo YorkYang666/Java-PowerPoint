@@ -1,5 +1,6 @@
 package slides.ui;
 
+import slides.model.MovableSlideElement;
 import slides.model.Slide;
 import slides.model.TextBox;
 
@@ -9,6 +10,7 @@ import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.geom.Point2D;
+import java.util.function.BiConsumer;
 
 /** 管理画布上的文字输入、样式工具和草稿提交。 */
 final class TextEditing {
@@ -21,7 +23,7 @@ final class TextEditing {
 
     private final SlideCanvas canvas;
     private final JLabel status;
-    private final Runnable onCommit;
+    private final BiConsumer<MovableSlideElement, MovableSlideElement> commitChange;
     private final Runnable cancelDrawing;
     private final JSpinner size = new JSpinner(new SpinnerNumberModel(DEFAULT_FONT.getSize(), MIN_SIZE, MAX_SIZE, 1));
     private final JFormattedTextField sizeField = ((JSpinner.DefaultEditor) size.getEditor()).getTextField();
@@ -42,10 +44,11 @@ final class TextEditing {
     private boolean placing;
     private Color color = DEFAULT_COLOR;
 
-    TextEditing(SlideCanvas canvas, JRootPane keys, JLabel status, Runnable onCommit, Runnable cancelDrawing) {
+    TextEditing(SlideCanvas canvas, JRootPane keys, JLabel status,
+            BiConsumer<MovableSlideElement, MovableSlideElement> commitChange, Runnable cancelDrawing) {
         this.canvas = canvas;
         this.status = status;
-        this.onCommit = onCommit;
+        this.commitChange = commitChange;
         this.cancelDrawing = cancelDrawing;
         setStyleControlsEnabled(false);
         sizeField.setFocusLostBehavior(JFormattedTextField.PERSIST);
@@ -146,16 +149,7 @@ final class TextEditing {
         TextBox original = editor.getOriginal();
         TextBox draft = editor.getDraft();
         if (draft != original) {
-            Slide slide = canvas.getSlide();
-            if (original == null) {
-                slide.addElement(draft);
-            } else if (draft == null) {
-                slide.removeElement(original);
-            } else {
-                slide.replaceElement(original, draft);
-            }
-            canvas.setSelectedElement(draft);
-            onCommit.run();
+            commitChange.accept(original, draft);
         }
         cancel();
         return true;
