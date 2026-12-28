@@ -1,6 +1,7 @@
 package slides.ui;
 
 import slides.model.ShapeElement;
+import slides.model.ShapeElement.LineStyle;
 import slides.model.Slide;
 
 import javax.swing.*;
@@ -11,7 +12,7 @@ import java.util.EnumMap;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 
-/** 管理图形工具和拖拽草稿，只有松开鼠标时才将图形加入页面。 */
+/** 管理图形绘制工具，并用同一工具栏编辑已选中图形的样式。 */
 final class ShapeDrawing {
     private final SlideCanvas canvas;
     private final JLabel status;
@@ -20,11 +21,14 @@ final class ShapeDrawing {
     private final Map<ShapeElement.Kind, Action> tools = new EnumMap<>(ShapeElement.Kind.class);
     private final JButton fillButton = new JButton("填充色…");
     private final JButton outlineButton = new JButton("边框色…");
+    private final JComboBox<LineStyle> lineStylePicker = new JComboBox<>(LineStyle.values());
     private final JPanel fillSample = createSample();
     private final JPanel outlineSample = createSample();
-    private Color fill = new Color(0xCFE7FA);
-    private Color outline = new Color(0x2A5E93);
-    private Color lineColor = new Color(0x2A5E93);
+    private Color defaultFill = new Color(0xCFE7FA);
+    private Color defaultOutline = new Color(0x2A5E93);
+    private Color defaultLineColor = new Color(0x2A5E93);
+    private LineStyle defaultOutlineStyle = LineStyle.SOLID;
+    private LineStyle defaultLineStyle = LineStyle.SOLID;
     private ShapeElement.Kind activeKind;
     private Point2D start;
 
@@ -39,6 +43,13 @@ final class ShapeDrawing {
         addTool(ShapeElement.Kind.LINE, "直线");
         fillButton.addActionListener(event -> chooseFill());
         outlineButton.addActionListener(event -> chooseOutline());
+        lineStylePicker.addActionListener(event -> {
+            LineStyle chosen = (LineStyle) lineStylePicker.getSelectedItem();
+            if (chosen != currentLineStyle()) {
+                applyStyle(currentFill(), currentOutline(), chosen);
+            }
+        });
+        canvas.addPropertyChangeListener(SlideCanvas.SELECTED_ELEMENT_PROPERTY, event -> updateControls());
         updateControls();
     }
 
@@ -62,14 +73,18 @@ final class ShapeDrawing {
             toolbar.add(new JToggleButton(tool));
         }
         toolbar.addSeparator(new Dimension(12, 1));
-        JPanel colors = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
-        colors.setOpaque(false);
-        colors.add(fillButton);
-        colors.add(fillSample);
-        colors.add(outlineButton);
-        colors.add(outlineSample);
-        colors.setMaximumSize(colors.getPreferredSize());
-        toolbar.add(colors);
+        JPanel styles = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
+        styles.setOpaque(false);
+        styles.add(fillButton);
+        styles.add(fillSample);
+        styles.add(outlineButton);
+        styles.add(outlineSample);
+        JLabel lineStyleLabel = new JLabel("线型");
+        lineStyleLabel.setLabelFor(lineStylePicker);
+        styles.add(lineStyleLabel);
+        styles.add(lineStylePicker);
+        styles.setMaximumSize(styles.getPreferredSize());
+        toolbar.add(styles);
     }
 
     void slideSelected(Slide slide) {
@@ -141,46 +156,90 @@ final class ShapeDrawing {
         if (start.distance(end) * viewport.scale() < ObjectInteraction.DRAG_THRESHOLD) {
             return null;
         }
-        return ShapeElement.fromDrag(activeKind, start, end, fill, currentOutline());
+        return ShapeElement.fromDrag(activeKind, start, end, currentFill(), currentOutline(), currentLineStyle());
     }
 
     private void chooseFill() {
-        Color chosen = JColorChooser.showDialog(canvas, "填充色", fill);
+        Color chosen = JColorChooser.showDialog(canvas, "填充色", currentFill());
         if (chosen != null) {
-            fill = chosen;
-            updateControls();
+            applyStyle(chosen, currentOutline(), currentLineStyle());
         }
     }
 
     private void chooseOutline() {
         Color chosen = JColorChooser.showDialog(canvas, outlineLabel(), currentOutline());
         if (chosen != null) {
-            if (activeKind == ShapeElement.Kind.LINE) {
-                lineColor = chosen;
-            } else {
-                outline = chosen;
-            }
-            updateControls();
+            applyStyle(currentFill(), chosen, currentLineStyle());
         }
     }
 
+    private void applyStyle(Color fill, Color outline, LineStyle style) {
+        if (isActive()) {
+            // 绘制工具的预设与当前对象的样式分别保存。
+            if (isLine()) {
+                defaultLineColor = outline;
+                defaultLineStyle = style;
+            } else {
+                defaultFill = fill;
+                defaultOutline = outline;
+                defaultOutlineStyle = style;
+            }
+            updateControls();
+            return;
+        }
+
+        ShapeElement selected = selectedShape();
+        if (selected != null) {
+            ShapeElement replacement = selected.withStyle(fill, outline, style);
+            if (replacement != selected) {
+                canvas.getSlide().replaceElement(selected, replacement);
+                canvas.setSelectedElement(replacement);
+                onCommit.run();
+            }
+        }
+    }
+
+    private ShapeElement selectedShape() {
+        return canvas.getSelectedElement() instanceof ShapeElement shape ? shape : null;
+    }
+
+    private boolean isLine() {
+        ShapeElement selected = selectedShape();
+        ShapeElement.Kind kind = isActive() ? activeKind : selected == null ? null : selected.getKind();
+        return kind == ShapeElement.Kind.LINE;
+    }
+
+    private Color currentFill() {
+        ShapeElement selected = selectedShape();
+        return selected == null ? defaultFill : selected.getFill();
+    }
+
     private Color currentOutline() {
-        return activeKind == ShapeElement.Kind.LINE ? lineColor : outline;
+        ShapeElement selected = selectedShape();
+        return selected == null ? (isLine() ? defaultLineColor : defaultOutline) : selected.getOutline();
+    }
+
+    private LineStyle currentLineStyle() {
+        ShapeElement selected = selectedShape();
+        return selected == null ? (isLine() ? defaultLineStyle : defaultOutlineStyle) : selected.getLineStyle();
     }
 
     private String outlineLabel() {
-        return activeKind == ShapeElement.Kind.LINE ? "线条色" : "边框色";
+        return isLine() ? "线条色" : "边框色";
     }
 
     private void updateControls() {
         for (Map.Entry<ShapeElement.Kind, Action> entry : tools.entrySet()) {
             entry.getValue().putValue(Action.SELECTED_KEY, entry.getKey() == activeKind);
         }
-        fillButton.setEnabled(isActive() && activeKind != ShapeElement.Kind.LINE);
-        outlineButton.setEnabled(isActive());
+        boolean canSetStyle = isActive() || selectedShape() != null;
+        fillButton.setEnabled(canSetStyle && !isLine());
+        outlineButton.setEnabled(canSetStyle);
         outlineButton.setText(outlineLabel() + "…");
-        fillSample.setBackground(fill);
+        fillSample.setBackground(currentFill());
         outlineSample.setBackground(currentOutline());
+        lineStylePicker.setEnabled(canSetStyle);
+        lineStylePicker.setSelectedItem(currentLineStyle());
     }
 
     private static JPanel createSample() {

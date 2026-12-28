@@ -21,7 +21,7 @@ public final class PresentationFile {
     public static final String EXTENSION = ".jslides";
     private static final String MANIFEST = "presentation.dat";
     private static final int MAGIC = 0x4A534C44; // JSLD
-    private static final int VERSION = 1;
+    private static final int VERSION = 2;
     private static final int TEXT = 1;
     private static final int SHAPE = 2;
     private static final int PICTURE = 3;
@@ -103,6 +103,7 @@ public final class PresentationFile {
                 data.writeInt(fill.getRGB());
             }
             data.writeInt(shape.getOutline().getRGB());
+            data.writeUTF(shape.getLineStyle().name());
         } else if (element instanceof PictureElement picture) {
             data.writeByte(PICTURE);
             Rectangle2D bounds = picture.getBounds();
@@ -129,7 +130,8 @@ public final class PresentationFile {
             if (data.readInt() != MAGIC) {
                 throw new IOException("无法识别文稿格式。");
             }
-            if (data.readInt() != VERSION) {
+            int version = data.readInt();
+            if (version < 1 || version > VERSION) {
                 throw new IOException("当前程序不支持该文稿版本。");
             }
 
@@ -148,7 +150,7 @@ public final class PresentationFile {
                     throw new IOException("页面对象数量无效。");
                 }
                 for (int element = 0; element < elementCount; element++) {
-                    slide.addElement(readElement(data, zip));
+                    slide.addElement(readElement(data, zip, version));
                 }
             }
             if (data.read() != -1) {
@@ -162,10 +164,10 @@ public final class PresentationFile {
         }
     }
 
-    private static SlideElement readElement(DataInputStream data, ZipFile zip) throws IOException {
+    private static SlideElement readElement(DataInputStream data, ZipFile zip, int version) throws IOException {
         return switch (data.readUnsignedByte()) {
             case TEXT -> readText(data);
-            case SHAPE -> readShape(data);
+            case SHAPE -> readShape(data, version);
             case PICTURE -> readPicture(data, zip);
             default -> throw new IOException("文稿含有未知的对象类型。");
         };
@@ -197,19 +199,22 @@ public final class PresentationFile {
                 fixed, minimumHeight);
     }
 
-    private static ShapeElement readShape(DataInputStream data) throws IOException {
+    private static ShapeElement readShape(DataInputStream data, int version) throws IOException {
         ShapeElement.Kind kind = ShapeElement.Kind.valueOf(data.readUTF());
         Point2D start = readPoint(data);
         Point2D end = readPoint(data);
         Color fill = data.readBoolean() ? new Color(data.readInt(), true) : null;
         Color outline = new Color(data.readInt(), true);
+        // 第一版的图形统一用实线，旧文稿也按实线恢复。
+        ShapeElement.LineStyle lineStyle = version == 1 ? ShapeElement.LineStyle.SOLID
+                : ShapeElement.LineStyle.valueOf(data.readUTF());
         double width = Math.abs(end.getX() - start.getX());
         double height = Math.abs(end.getY() - start.getY());
         boolean empty = kind == ShapeElement.Kind.LINE ? width == 0 && height == 0 : width == 0 || height == 0;
         if (empty || kind == ShapeElement.Kind.CIRCLE && Math.abs(width - height) > EDGE_TOLERANCE) {
             throw new IOException("图形尺寸无效。");
         }
-        return new ShapeElement(kind, start.getX(), start.getY(), end.getX(), end.getY(), fill, outline);
+        return new ShapeElement(kind, start.getX(), start.getY(), end.getX(), end.getY(), fill, outline, lineStyle);
     }
 
     private static PictureElement readPicture(DataInputStream data, ZipFile zip) throws IOException {

@@ -13,6 +13,7 @@ import java.awt.geom.Rectangle2D;
 /** 在可用区域中等比显示页面，可用于编辑画布和页面缩略图。 */
 @SuppressWarnings("serial")
 final class SlideCanvas extends JPanel {
+    static final String SELECTED_ELEMENT_PROPERTY = "selectedElement";
     private static final Color PAGE_BORDER = new Color(0xCFD7E1);
     private static final Color SELECTION_BORDER = new Color(0x2875BD);
     private static final int HANDLE_SIZE = 7;
@@ -38,8 +39,7 @@ final class SlideCanvas extends JPanel {
     // 切换显示的页面后，请 Swing 在下一次重绘时刷新画布。
     void setSlide(Slide slide) {
         this.slide = slide;
-        selectedElement = null;
-        elementPreview = null;
+        setSelectedElement(null);
         drawingPreview = null;
         repaint();
     }
@@ -54,8 +54,10 @@ final class SlideCanvas extends JPanel {
 
     void setSelectedElement(MovableSlideElement element) {
         if (selectedElement != element || elementPreview != null) {
+            MovableSlideElement previous = selectedElement;
             selectedElement = element;
             elementPreview = null;
+            firePropertyChange(SELECTED_ELEMENT_PROPERTY, previous, element);
             repaint();
         }
     }

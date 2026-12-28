@@ -9,6 +9,7 @@ import java.awt.geom.Line2D;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.util.List;
+import java.util.Objects;
 
 /** 使用页面坐标保存几何图形和样式。 */
 public final class ShapeElement implements ResizableSlideElement {
@@ -16,7 +17,26 @@ public final class ShapeElement implements ResizableSlideElement {
         RECTANGLE, ELLIPSE, CIRCLE, LINE
     }
 
-    private static final BasicStroke STROKE = new BasicStroke(2);
+    public enum LineStyle {
+        SOLID("实线", new BasicStroke(2)),
+        DASHED("虚线", new BasicStroke(2, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER,
+                10, new float[]{8, 5}, 0)),
+        DOTTED("点线", new BasicStroke(2, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND,
+                10, new float[]{1, 5}, 0));
+
+        private final String label;
+        private final BasicStroke stroke;
+
+        LineStyle(String label, BasicStroke stroke) {
+            this.label = label;
+            this.stroke = stroke;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
 
     private final Kind kind;
     private final double startX;
@@ -26,9 +46,10 @@ public final class ShapeElement implements ResizableSlideElement {
     private final Shape geometry;
     private final Color fill;
     private final Color outline;
+    private final LineStyle lineStyle;
 
     ShapeElement(Kind kind, double startX, double startY, double endX, double endY,
-            Color fill, Color outline) {
+            Color fill, Color outline, LineStyle lineStyle) {
         this.kind = kind;
         this.startX = startX;
         this.startY = startY;
@@ -36,10 +57,11 @@ public final class ShapeElement implements ResizableSlideElement {
         this.endY = endY;
         this.fill = kind == Kind.LINE ? null : fill;
         this.outline = outline;
+        this.lineStyle = lineStyle;
         geometry = createGeometry();
     }
 
-    Kind getKind() {
+    public Kind getKind() {
         return kind;
     }
 
@@ -51,16 +73,34 @@ public final class ShapeElement implements ResizableSlideElement {
         return new Point2D.Double(endX, endY);
     }
 
-    Color getFill() {
+    public Color getFill() {
         return fill;
     }
 
-    Color getOutline() {
+    public Color getOutline() {
         return outline;
+    }
+
+    public LineStyle getLineStyle() {
+        return lineStyle;
+    }
+
+    /** 修改样式时保留图形的形状和原有端点。 */
+    public ShapeElement withStyle(Color fill, Color outline, LineStyle style) {
+        Color nextFill = kind == Kind.LINE ? null : fill;
+        if (Objects.equals(this.fill, nextFill) && this.outline.equals(outline) && lineStyle == style) {
+            return this;
+        }
+        return new ShapeElement(kind, startX, startY, endX, endY, nextFill, outline, style);
     }
 
     /** 根据两个拖拽端点创建图形，范围为空时返回 null。 */
     public static ShapeElement fromDrag(Kind kind, Point2D start, Point2D end, Color fill, Color outline) {
+        return fromDrag(kind, start, end, fill, outline, LineStyle.SOLID);
+    }
+
+    public static ShapeElement fromDrag(Kind kind, Point2D start, Point2D end,
+            Color fill, Color outline, LineStyle lineStyle) {
         double startX = start.getX();
         double startY = start.getY();
         double endX = end.getX();
@@ -77,7 +117,7 @@ public final class ShapeElement implements ResizableSlideElement {
             endX = startX + Math.copySign(diameter, dx);
             endY = startY + Math.copySign(diameter, dy);
         }
-        return new ShapeElement(kind, startX, startY, endX, endY, fill, outline);
+        return new ShapeElement(kind, startX, startY, endX, endY, fill, outline, lineStyle);
     }
 
     private Shape createGeometry() {
@@ -107,7 +147,7 @@ public final class ShapeElement implements ResizableSlideElement {
     @Override
     public boolean hitTest(Point2D point, double tolerance) {
         if (geometry instanceof Line2D line) {
-            return line.ptSegDist(point) <= Math.max(tolerance, STROKE.getLineWidth() / 2);
+            return line.ptSegDist(point) <= Math.max(tolerance, lineStyle.stroke.getLineWidth() / 2);
         }
         return geometry.contains(point);
     }
@@ -118,7 +158,7 @@ public final class ShapeElement implements ResizableSlideElement {
         Rectangle2D bounds = getBounds();
         double dx = x - bounds.getX();
         double dy = y - bounds.getY();
-        return new ShapeElement(kind, startX + dx, startY + dy, endX + dx, endY + dy, fill, outline);
+        return new ShapeElement(kind, startX + dx, startY + dy, endX + dx, endY + dy, fill, outline, lineStyle);
     }
 
     @Override
@@ -146,7 +186,7 @@ public final class ShapeElement implements ResizableSlideElement {
         }
         Rectangle2D bounds = kind == Kind.CIRCLE ? handle.preserveAspectRatio(getBounds(), target) : target;
         return new ShapeElement(kind, bounds.getMinX(), bounds.getMinY(),
-                bounds.getMaxX(), bounds.getMaxY(), fill, outline);
+                bounds.getMaxX(), bounds.getMaxY(), fill, outline, lineStyle);
     }
 
     @Override
@@ -166,8 +206,8 @@ public final class ShapeElement implements ResizableSlideElement {
         if (x == (first ? endX : startX) && y == (first ? endY : startY)) {
             return null;
         }
-        return first ? new ShapeElement(kind, x, y, endX, endY, fill, outline)
-                : new ShapeElement(kind, startX, startY, x, y, fill, outline);
+        return first ? new ShapeElement(kind, x, y, endX, endY, fill, outline, lineStyle)
+                : new ShapeElement(kind, startX, startY, x, y, fill, outline, lineStyle);
     }
 
     @Override
@@ -177,7 +217,7 @@ public final class ShapeElement implements ResizableSlideElement {
             graphics.fill(geometry);
         }
         graphics.setColor(outline);
-        graphics.setStroke(STROKE);
+        graphics.setStroke(lineStyle.stroke);
         graphics.draw(geometry);
     }
 }
