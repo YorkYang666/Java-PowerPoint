@@ -44,6 +44,8 @@ final class ShapeDrawing {
         addTool(ShapeElement.Kind.ELLIPSE, "椭圆");
         addTool(ShapeElement.Kind.CIRCLE, "圆");
         addTool(ShapeElement.Kind.LINE, "直线");
+        addTool(ShapeElement.Kind.ROUNDED_RECTANGLE, "圆角矩形");
+        addTool(ShapeElement.Kind.PARALLELOGRAM, "平行四边形");
         fillButton.addActionListener(event -> chooseFill());
         outlineButton.addActionListener(event -> chooseOutline());
         lineStylePicker.addActionListener(event -> {

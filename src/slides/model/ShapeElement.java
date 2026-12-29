@@ -4,17 +4,14 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Shape;
-import java.awt.geom.Ellipse2D;
-import java.awt.geom.Line2D;
-import java.awt.geom.Point2D;
-import java.awt.geom.Rectangle2D;
+import java.awt.geom.*;
 import java.util.List;
 import java.util.Objects;
 
 /** 使用页面坐标保存几何图形和样式。 */
 public final class ShapeElement implements ResizableSlideElement {
     public enum Kind {
-        RECTANGLE, ELLIPSE, CIRCLE, LINE
+        RECTANGLE, ELLIPSE, CIRCLE, LINE, ROUNDED_RECTANGLE, PARALLELOGRAM
     }
 
     public enum LineStyle {
@@ -130,7 +127,25 @@ public final class ShapeElement implements ResizableSlideElement {
             case RECTANGLE -> new Rectangle2D.Double(x, y, width, height);
             case ELLIPSE, CIRCLE -> new Ellipse2D.Double(x, y, width, height);
             case LINE -> new Line2D.Double(startX, startY, endX, endY);
+            case ROUNDED_RECTANGLE -> {
+                // 圆角直径随短边缩放，横向或纵向拉伸时仍保持圆弧。
+                double arc = Math.min(width, height) / 3;
+                yield new RoundRectangle2D.Double(x, y, width, height, arc, arc);
+            }
+            case PARALLELOGRAM -> createParallelogram(x, y, width, height);
         };
+    }
+
+    private static Shape createParallelogram(double x, double y, double width, double height) {
+        // 短边限制倾斜量，缩成窄图形时仍为上下边留出空间。
+        double skew = Math.min(width / 4, height / 2);
+        Path2D polygon = new Path2D.Double();
+        polygon.moveTo(x + skew, y);
+        polygon.lineTo(x + width, y);
+        polygon.lineTo(x + width - skew, y + height);
+        polygon.lineTo(x, y + height);
+        polygon.closePath();
+        return polygon;
     }
 
     @Override
