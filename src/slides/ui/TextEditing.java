@@ -25,6 +25,8 @@ final class TextEditing {
     private final JLabel status;
     private final BiConsumer<MovableSlideElement, MovableSlideElement> commitChange;
     private final Runnable cancelDrawing;
+    private final JComboBox<String> fontFamily = new JComboBox<>(
+            GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames());
     private final JSpinner size = new JSpinner(new SpinnerNumberModel(DEFAULT_FONT.getSize(), MIN_SIZE, MAX_SIZE, 1));
     private final JFormattedTextField sizeField = ((JSpinner.DefaultEditor) size.getEditor()).getTextField();
     // 下拉选项顺序对应 Font 的字形标记值。
@@ -53,6 +55,11 @@ final class TextEditing {
         setStyleControlsEnabled(false);
         sizeField.setFocusLostBehavior(JFormattedTextField.PERSIST);
         InlineTextEditor.observeText(sizeField, this::applyStyle);
+        fontFamily.setPrototypeDisplayValue("Microsoft JhengHei UI");
+        fontFamily.addActionListener(event -> {
+            fontFamily.setToolTipText((String) fontFamily.getSelectedItem());
+            applyStyle();
+        });
         style.addActionListener(event -> applyStyle());
         colorButton.addActionListener(event -> chooseColor());
         colorSample.setPreferredSize(new Dimension(14, 14));
@@ -76,6 +83,10 @@ final class TextEditing {
     void addStyleControls(JToolBar toolBar) {
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
         controls.setOpaque(false);
+        JLabel familyLabel = new JLabel("字体");
+        familyLabel.setLabelFor(fontFamily);
+        controls.add(familyLabel);
+        controls.add(fontFamily);
         JLabel sizeLabel = new JLabel("字号");
         sizeLabel.setLabelFor(size);
         controls.add(sizeLabel);
@@ -116,6 +127,8 @@ final class TextEditing {
         canvas.setSelectedElement(original);
         Font font = original == null ? DEFAULT_FONT : original.getFont();
         color = original == null ? DEFAULT_COLOR : original.getColor();
+        // 直接同步模型，以保留从其他电脑打开的文稿中保存的字体名。
+        fontFamily.getModel().setSelectedItem(font.getName());
         size.setValue(font.getSize());
         sizeField.setValue(font.getSize());
         style.setSelectedIndex(font.getStyle());
@@ -178,7 +191,8 @@ final class TextEditing {
         }
         int fontSize = readFontSize();
         if (fontSize >= MIN_SIZE) {
-            editor.setTextStyle(new Font(Font.SANS_SERIF, style.getSelectedIndex(), fontSize), color);
+            String family = (String) fontFamily.getSelectedItem();
+            editor.setTextStyle(new Font(family, style.getSelectedIndex(), fontSize), color);
         }
         refresh();
     }
@@ -204,6 +218,7 @@ final class TextEditing {
     }
 
     private void setStyleControlsEnabled(boolean enabled) {
+        fontFamily.setEnabled(enabled);
         size.setEnabled(enabled);
         style.setEnabled(enabled);
         colorButton.setEnabled(enabled);

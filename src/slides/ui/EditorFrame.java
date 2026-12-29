@@ -170,7 +170,7 @@ public final class EditorFrame extends JFrame {
         return menuBar;
     }
 
-    /** 分两行放置文稿、文字和图形工具，让画布缩小时仍能操作。 */
+    /** 文稿、文字和图形各占一行，在较窄的窗口里也能使用样式控件。 */
     private JPanel createToolBars() {
         JToolBar toolBar = createToolBar();
         toolBar.add(newDocumentAction);
@@ -180,16 +180,18 @@ public final class EditorFrame extends JFrame {
         toolBar.add(previousSlideAction);
         toolBar.add(nextSlideAction);
         toolBar.addSeparator(new Dimension(12, 1));
-        toolBar.add(textEditing.getInsertAction());
-        textEditing.addStyleControls(toolBar);
-        toolBar.addSeparator(new Dimension(12, 1));
         toolBar.add(insertPictureAction);
+
+        JToolBar text = createToolBar();
+        text.add(textEditing.getInsertAction());
+        textEditing.addStyleControls(text);
 
         JToolBar shapes = createToolBar();
         shapeDrawing.addToToolBar(shapes);
-        JPanel toolBars = new JPanel(new BorderLayout());
-        toolBars.add(toolBar, BorderLayout.NORTH);
-        toolBars.add(shapes, BorderLayout.SOUTH);
+        JPanel toolBars = new JPanel(new GridLayout(0, 1));
+        toolBars.add(toolBar);
+        toolBars.add(text);
+        toolBars.add(shapes);
         return toolBars;
     }
 

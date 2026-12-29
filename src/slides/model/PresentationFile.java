@@ -21,7 +21,7 @@ public final class PresentationFile {
     public static final String EXTENSION = ".jslides";
     private static final String MANIFEST = "presentation.dat";
     private static final int MAGIC = 0x4A534C44; // JSLD
-    private static final int VERSION = 2;
+    private static final int VERSION = 3;
     private static final int TEXT = 1;
     private static final int SHAPE = 2;
     private static final int PICTURE = 3;
@@ -104,6 +104,7 @@ public final class PresentationFile {
             }
             data.writeInt(shape.getOutline().getRGB());
             data.writeUTF(shape.getLineStyle().name());
+            data.writeInt(shape.getLineWidth());
         } else if (element instanceof PictureElement picture) {
             data.writeByte(PICTURE);
             Rectangle2D bounds = picture.getBounds();
@@ -208,13 +209,16 @@ public final class PresentationFile {
         // 第一版的图形统一用实线，旧文稿也按实线恢复。
         ShapeElement.LineStyle lineStyle = version == 1 ? ShapeElement.LineStyle.SOLID
                 : ShapeElement.LineStyle.valueOf(data.readUTF());
+        // 旧文稿中的形状和直线都使用 2 像素线宽。
+        int lineWidth = version >= 3 ? data.readInt() : ShapeElement.DEFAULT_LINE_WIDTH;
         double width = Math.abs(end.getX() - start.getX());
         double height = Math.abs(end.getY() - start.getY());
         boolean empty = kind == ShapeElement.Kind.LINE ? width == 0 && height == 0 : width == 0 || height == 0;
         if (empty || kind == ShapeElement.Kind.CIRCLE && Math.abs(width - height) > EDGE_TOLERANCE) {
             throw new IOException("图形尺寸无效。");
         }
-        return new ShapeElement(kind, start.getX(), start.getY(), end.getX(), end.getY(), fill, outline, lineStyle);
+        return new ShapeElement(kind, start.getX(), start.getY(), end.getX(), end.getY(),
+                fill, outline, lineStyle, lineWidth);
     }
 
     private static PictureElement readPicture(DataInputStream data, ZipFile zip) throws IOException {
