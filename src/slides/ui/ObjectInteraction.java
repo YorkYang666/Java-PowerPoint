@@ -2,6 +2,8 @@ package slides.ui;
 
 import slides.model.*;
 
+import javax.swing.JMenuItem;
+import javax.swing.JPopupMenu;
 import javax.swing.SwingUtilities;
 import java.awt.Cursor;
 import java.awt.Point;
@@ -12,7 +14,7 @@ import java.awt.geom.Rectangle2D;
 import java.util.List;
 import java.util.function.BiConsumer;
 
-/** 处理主画布上的对象选取、移动、缩放和删除。 */
+/** 处理主画布上的对象选取、移动、缩放、删除和图层调整。 */
 final class ObjectInteraction extends MouseAdapter {
     static final int DRAG_THRESHOLD = 4;
     private static final double HIT_TOLERANCE = 5;
@@ -21,16 +23,19 @@ final class ObjectInteraction extends MouseAdapter {
     private final TextEditing textEditing;
     private final ShapeDrawing shapeDrawing;
     private final BiConsumer<MovableSlideElement, MovableSlideElement> commitChange;
+    private final BiConsumer<MovableSlideElement, Integer> changeLayer;
     private Drag drag;
     private boolean dragStarted;
     private boolean drawingGesture;
 
     ObjectInteraction(SlideCanvas canvas, TextEditing textEditing, ShapeDrawing shapeDrawing,
-            BiConsumer<MovableSlideElement, MovableSlideElement> commitChange) {
+            BiConsumer<MovableSlideElement, MovableSlideElement> commitChange,
+            BiConsumer<MovableSlideElement, Integer> changeLayer) {
         this.canvas = canvas;
         this.textEditing = textEditing;
         this.shapeDrawing = shapeDrawing;
         this.commitChange = commitChange;
+        this.changeLayer = changeLayer;
     }
 
     /** 删除当前选中的对象，文字输入时由编辑控件处理 Delete。 */
@@ -52,6 +57,10 @@ final class ObjectInteraction extends MouseAdapter {
 
     @Override
     public void mousePressed(MouseEvent event) {
+        if (event.isPopupTrigger()) {
+            showLayerMenu(event);
+            return;
+        }
         if (!SwingUtilities.isLeftMouseButton(event)) {
             return;
         }
@@ -124,6 +133,10 @@ final class ObjectInteraction extends MouseAdapter {
 
     @Override
     public void mouseReleased(MouseEvent event) {
+        if (event.isPopupTrigger()) {
+            showLayerMenu(event);
+            return;
+        }
         if (!SwingUtilities.isLeftMouseButton(event)) {
             return;
         }
@@ -148,6 +161,40 @@ final class ObjectInteraction extends MouseAdapter {
         }
         drag = null;
         mouseMoved(event);
+    }
+
+    /** 右键沿用画布的命中顺序，菜单始终操作刚点中的对象。 */
+    private void showLayerMenu(MouseEvent event) {
+        if (!textEditing.finishEditing()) {
+            return;
+        }
+        MovableSlideElement element = findObject(canvas.getPagePoint(event.getPoint()));
+        if (element == null) {
+            return;
+        }
+        textEditing.cancelPlacement();
+        shapeDrawing.cancel();
+        cancelDrag();
+        drawingGesture = false;
+        canvas.requestFocusInWindow();
+        canvas.setSelectedElement(element);
+
+        Slide slide = canvas.getSlide();
+        List<SlideElement> elements = slide.getElements();
+        int index = elements.indexOf(element);
+        int top = elements.size() - 1;
+        JPopupMenu menu = new JPopupMenu();
+        for (LayerOrder order : LayerOrder.values()) {
+            JMenuItem item = menu.add(new JMenuItem(order.label));
+            item.setEnabled(order.destination(index, top) != index);
+            item.addActionListener(ignored -> {
+                int current = elements.indexOf(element);
+                if (canvas.getSlide() == slide && current >= 0) {
+                    changeLayer.accept(element, order.destination(current, elements.size() - 1));
+                }
+            });
+        }
+        menu.show(canvas, event.getX(), event.getY());
     }
 
     @Override
@@ -207,5 +254,25 @@ final class ObjectInteraction extends MouseAdapter {
     }
 
     private record Drag(MovableSlideElement original, Point pressedAt, Point2D pageStart, ResizeHandle handle) {
+    }
+
+    private enum LayerOrder {
+        FORWARD("上移一层"), BACKWARD("下移一层"), FRONT("置于顶层"), BACK("置于底层");
+
+        private final String label;
+
+        LayerOrder(String label) {
+            this.label = label;
+        }
+
+        private int destination(int index, int top) {
+            // 列表从底到顶，较大的索引会在更上方绘制。
+            return switch (this) {
+                case FORWARD -> Math.min(index + 1, top);
+                case BACKWARD -> Math.max(index - 1, 0);
+                case FRONT -> top;
+                case BACK -> 0;
+            };
+        }
     }
 }

@@ -68,4 +68,13 @@ public final class Slide {
             elements.set(index, next);
         }
     }
+
+    /** 将指定对象移到最终图层索引，其他对象保持相对顺序。 */
+    void moveElement(int from, int to, SlideElement expected) {
+        Objects.checkIndex(to, elements.size());
+        if (elements.get(from) != expected) {
+            throw new IllegalStateException("历史记录对应的对象位置已改变。");
+        }
+        elements.add(to, elements.remove(from));
+    }
 }

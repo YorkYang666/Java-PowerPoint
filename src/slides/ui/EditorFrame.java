@@ -60,7 +60,8 @@ public final class EditorFrame extends JFrame {
         shapeDrawing = new ShapeDrawing(canvas, toolStatus, this::prepareDrawing, this::commitElementChange);
         textEditing = new TextEditing(canvas, getRootPane(), toolStatus,
                 this::commitElementChange, shapeDrawing::cancel);
-        objectInteraction = new ObjectInteraction(canvas, textEditing, shapeDrawing, this::commitElementChange);
+        objectInteraction = new ObjectInteraction(canvas, textEditing, shapeDrawing,
+                this::commitElementChange, this::commitLayerChange);
         canvas.addMouseListener(objectInteraction);
         canvas.addMouseMotionListener(objectInteraction);
         canvas.setFocusable(true);
@@ -481,6 +482,13 @@ public final class EditorFrame extends JFrame {
         history.changeElement(canvas.getSlide(), previous, next);
         canvas.setSelectedElement(next);
         updateAfterEdit();
+    }
+
+    private void commitLayerChange(MovableSlideElement element, int destination) {
+        DocumentHistory.Result result = history.moveElement(canvas.getSlide(), element, destination);
+        if (result != null) {
+            applyEditResult(result);
+        }
     }
 
     private void updateAfterEdit() {

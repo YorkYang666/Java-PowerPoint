@@ -52,11 +52,22 @@ public final class DocumentHistory {
         if (previous == next) {
             return;
         }
+        requirePage(slide);
+        int index = previous == null ? slide.getElements().size() : elementIndex(slide, previous);
+        record(new ElementChange(slide, index, previous, next));
+    }
+
+    /** 保存对象的原图层和目标图层，相同位置无需产生历史记录。 */
+    public Result moveElement(Slide slide, SlideElement element, int to) {
+        requirePage(slide);
+        int from = elementIndex(slide, element);
+        return from == to ? null : record(new ElementMove(slide, element, from, to));
+    }
+
+    private void requirePage(Slide slide) {
         if (presentation.indexOf(slide) < 0) {
             throw new IllegalArgumentException("页面不属于当前文稿。");
         }
-        int index = previous == null ? slide.getElements().size() : elementIndex(slide, previous);
-        record(new ElementChange(slide, index, previous, next));
     }
 
     private int elementIndex(Slide slide, SlideElement element) {
@@ -117,6 +128,15 @@ public final class DocumentHistory {
             slide.applyElementChange(index, forward ? previous : next, replacement);
             int page = presentation.indexOf(slide);
             return new Result(page, page, page, replacement);
+        }
+    }
+
+    private record ElementMove(Slide slide, SlideElement element, int from, int to) implements Edit {
+        @Override
+        public Result apply(Presentation presentation, boolean forward) {
+            slide.moveElement(forward ? from : to, forward ? to : from, element);
+            int page = presentation.indexOf(slide);
+            return new Result(page, page, page, element);
         }
     }
 
