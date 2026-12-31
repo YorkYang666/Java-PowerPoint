@@ -29,6 +29,7 @@ public final class EditorFrame extends JFrame {
     private final SlideCanvas canvas = new SlideCanvas();
     private final JLabel pageStatus = new JLabel();
     private final JLabel toolStatus = new JLabel("", SwingConstants.CENTER);
+    private final ObjectClipboard objectClipboard = new ObjectClipboard();
     private final TextEditing textEditing;
     private final ShapeDrawing shapeDrawing;
     private final ObjectInteraction objectInteraction;
@@ -41,6 +42,8 @@ public final class EditorFrame extends JFrame {
     private final Action exportPngAction;
     private final Action undoAction;
     private final Action redoAction;
+    private final Action copyObjectAction;
+    private final Action pasteObjectAction;
     private final Action addSlideAction;
     private final Action duplicateSlideAction;
     private final Action deleteSlideAction;
@@ -60,13 +63,6 @@ public final class EditorFrame extends JFrame {
         shapeDrawing = new ShapeDrawing(canvas, toolStatus, this::prepareDrawing, this::commitElementChange);
         textEditing = new TextEditing(canvas, getRootPane(), toolStatus,
                 this::commitElementChange, shapeDrawing::cancel);
-        objectInteraction = new ObjectInteraction(canvas, textEditing, shapeDrawing,
-                this::commitElementChange, this::commitLayerChange);
-        canvas.addMouseListener(objectInteraction);
-        canvas.addMouseMotionListener(objectInteraction);
-        canvas.setFocusable(true);
-        getRootPane().registerKeyboardAction(event -> deleteFocusedSelection(),
-                KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
         // 使用操作系统的菜单快捷键修饰键，例如 Windows 的 Ctrl。
         int shortcutMask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
         newDocumentAction = createAction("新建文稿",
@@ -83,7 +79,22 @@ public final class EditorFrame extends JFrame {
                 KeyStroke.getKeyStroke(KeyEvent.VK_Z, shortcutMask), () -> navigateHistory(true));
         redoAction = createAction("重做",
                 KeyStroke.getKeyStroke(KeyEvent.VK_Y, shortcutMask), () -> navigateHistory(false));
-        canvas.addPropertyChangeListener(SlideCanvas.TEXT_EDITOR_PROPERTY, event -> updateHistoryActions());
+        copyObjectAction = createAction("复制对象",
+                KeyStroke.getKeyStroke(KeyEvent.VK_C, shortcutMask), this::copyObject);
+        pasteObjectAction = createAction("粘贴对象",
+                KeyStroke.getKeyStroke(KeyEvent.VK_V, shortcutMask), this::pasteObject);
+        canvas.addPropertyChangeListener(SlideCanvas.SELECTED_ELEMENT_PROPERTY, event -> updateClipboardActions());
+        canvas.addPropertyChangeListener(SlideCanvas.TEXT_EDITOR_PROPERTY, event -> {
+            updateHistoryActions();
+            updateClipboardActions();
+        });
+        objectInteraction = new ObjectInteraction(canvas, textEditing, shapeDrawing,
+                this::commitElementChange, this::commitLayerChange, copyObjectAction, pasteObjectAction);
+        canvas.addMouseListener(objectInteraction);
+        canvas.addMouseMotionListener(objectInteraction);
+        canvas.setFocusable(true);
+        getRootPane().registerKeyboardAction(event -> deleteFocusedSelection(),
+                KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
         addSlideAction = createAction("添加空白页",
                 KeyStroke.getKeyStroke(KeyEvent.VK_M, shortcutMask), this::addSlide);
         duplicateSlideAction = createAction("复制此页", null, this::duplicateSlide);
@@ -145,6 +156,9 @@ public final class EditorFrame extends JFrame {
         JMenu editMenu = new JMenu("编辑");
         editMenu.add(undoAction);
         editMenu.add(redoAction);
+        editMenu.addSeparator();
+        editMenu.add(copyObjectAction);
+        editMenu.add(pasteObjectAction);
         menuBar.add(editMenu);
 
         JMenu slideMenu = new JMenu("幻灯片");
@@ -278,6 +292,10 @@ public final class EditorFrame extends JFrame {
         slideList.getInputMap(JComponent.WHEN_FOCUSED)
                 .put(KeyStroke.getKeyStroke(KeyEvent.VK_D, shortcutMask), "duplicateSlide");
         slideList.getActionMap().put("duplicateSlide", duplicateSlideAction);
+        // 点击缩略图切页后，粘贴仍应用到当前幻灯片。
+        slideList.getInputMap(JComponent.WHEN_FOCUSED)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_V, shortcutMask), "pasteObject");
+        slideList.getActionMap().put("pasteObject", pasteObjectAction);
     }
 
     /** 左侧显示当前页和总页数，右侧显示文稿页面比例。 */
@@ -323,6 +341,7 @@ public final class EditorFrame extends JFrame {
     private void replaceDocument(Presentation presentation, Path path) {
         documentPath = path;
         history = new DocumentHistory(presentation);
+        objectClipboard.clear();
         slideListModel = new SlideListModel(presentation);
         slideList.setModel(slideListModel);
         selectSlide(0);
@@ -486,6 +505,34 @@ public final class EditorFrame extends JFrame {
         updateAfterEdit();
     }
 
+    private void copyObject() {
+        MovableSlideElement selected = canvas.getSelectedElement();
+        if (selected != null && canvas.getTextEditor() == null) {
+            objectClipboard.copy(canvas.getSlide(), selected);
+            updateClipboardActions();
+        }
+    }
+
+    private void pasteObject() {
+        if (canvas.getTextEditor() != null) {
+            return;
+        }
+        MovableSlideElement pasted = objectClipboard.paste(canvas.getSlide());
+        if (pasted != null) {
+            textEditing.cancelPlacement();
+            shapeDrawing.cancel();
+            objectInteraction.cancelDrag();
+            commitElementChange(null, pasted);
+            canvas.requestFocusInWindow();
+        }
+    }
+
+    private void updateClipboardActions() {
+        boolean editingText = canvas.getTextEditor() != null;
+        copyObjectAction.setEnabled(!editingText && canvas.getSelectedElement() != null);
+        pasteObjectAction.setEnabled(!editingText && canvas.getSlide() != null && objectClipboard.hasObject());
+    }
+
     private void commitLayerChange(MovableSlideElement element, int destination) {
         DocumentHistory.Result result = history.moveElement(canvas.getSlide(), element, destination);
         if (result != null) {
@@ -625,6 +672,7 @@ public final class EditorFrame extends JFrame {
         insertPictureAction.setEnabled(selected != null);
         startShowAction.setEnabled(selected != null);
         startShowFromCurrentAction.setEnabled(selected != null);
+        updateClipboardActions();
     }
 
     private void closeEditor() {

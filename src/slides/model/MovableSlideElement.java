@@ -18,6 +18,6 @@ public interface MovableSlideElement extends SlideElement {
         return hitTest(point);
     }
 
-    /** 返回移到指定左上角的对象，原对象保持不变。 */
+    /** 返回指定左上角位置的新对象，允许使用原来的坐标来复制对象。 */
     MovableSlideElement movedTo(double x, double y);
 }

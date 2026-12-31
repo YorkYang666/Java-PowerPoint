@@ -2,6 +2,7 @@ package slides.ui;
 
 import slides.model.*;
 
+import javax.swing.Action;
 import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
 import javax.swing.SwingUtilities;
@@ -24,18 +25,22 @@ final class ObjectInteraction extends MouseAdapter {
     private final ShapeDrawing shapeDrawing;
     private final BiConsumer<MovableSlideElement, MovableSlideElement> commitChange;
     private final BiConsumer<MovableSlideElement, Integer> changeLayer;
+    private final Action copyAction;
+    private final Action pasteAction;
     private Drag drag;
     private boolean dragStarted;
     private boolean drawingGesture;
 
     ObjectInteraction(SlideCanvas canvas, TextEditing textEditing, ShapeDrawing shapeDrawing,
             BiConsumer<MovableSlideElement, MovableSlideElement> commitChange,
-            BiConsumer<MovableSlideElement, Integer> changeLayer) {
+            BiConsumer<MovableSlideElement, Integer> changeLayer, Action copyAction, Action pasteAction) {
         this.canvas = canvas;
         this.textEditing = textEditing;
         this.shapeDrawing = shapeDrawing;
         this.commitChange = commitChange;
         this.changeLayer = changeLayer;
+        this.copyAction = copyAction;
+        this.pasteAction = pasteAction;
     }
 
     /** 删除当前选中的对象，文字输入时由编辑控件处理 Delete。 */
@@ -58,7 +63,7 @@ final class ObjectInteraction extends MouseAdapter {
     @Override
     public void mousePressed(MouseEvent event) {
         if (event.isPopupTrigger()) {
-            showLayerMenu(event);
+            showObjectMenu(event);
             return;
         }
         if (!SwingUtilities.isLeftMouseButton(event)) {
@@ -134,7 +139,7 @@ final class ObjectInteraction extends MouseAdapter {
     @Override
     public void mouseReleased(MouseEvent event) {
         if (event.isPopupTrigger()) {
-            showLayerMenu(event);
+            showObjectMenu(event);
             return;
         }
         if (!SwingUtilities.isLeftMouseButton(event)) {
@@ -164,12 +169,13 @@ final class ObjectInteraction extends MouseAdapter {
     }
 
     /** 右键沿用画布的命中顺序，菜单始终操作刚点中的对象。 */
-    private void showLayerMenu(MouseEvent event) {
+    private void showObjectMenu(MouseEvent event) {
         if (!textEditing.finishEditing()) {
             return;
         }
-        MovableSlideElement element = findObject(canvas.getPagePoint(event.getPoint()));
-        if (element == null) {
+        Point2D point = canvas.getPagePoint(event.getPoint());
+        MovableSlideElement element = findObject(point);
+        if (point == null || (element == null && !pasteAction.isEnabled())) {
             return;
         }
         textEditing.cancelPlacement();
@@ -179,11 +185,23 @@ final class ObjectInteraction extends MouseAdapter {
         canvas.requestFocusInWindow();
         canvas.setSelectedElement(element);
 
+        JPopupMenu menu = new JPopupMenu();
+        if (element != null) {
+            menu.add(copyAction);
+        }
+        menu.add(pasteAction);
+        if (element != null) {
+            menu.addSeparator();
+            addLayerActions(menu, element);
+        }
+        menu.show(canvas, event.getX(), event.getY());
+    }
+
+    private void addLayerActions(JPopupMenu menu, MovableSlideElement element) {
         Slide slide = canvas.getSlide();
         List<SlideElement> elements = slide.getElements();
         int index = elements.indexOf(element);
         int top = elements.size() - 1;
-        JPopupMenu menu = new JPopupMenu();
         for (LayerOrder order : LayerOrder.values()) {
             JMenuItem item = menu.add(new JMenuItem(order.label));
             item.setEnabled(order.destination(index, top) != index);
@@ -194,7 +212,6 @@ final class ObjectInteraction extends MouseAdapter {
                 }
             });
         }
-        menu.show(canvas, event.getX(), event.getY());
     }
 
     @Override
